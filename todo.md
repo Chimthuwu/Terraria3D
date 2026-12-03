@@ -465,3 +465,8 @@ are implemented and verified. Phase 1 (overworld art) is partially done, Phase 5
   Hints: `player.gd _update_mining` + `mining_progress_changed.emit`, `Vfx.burst`
   call site already knows the targeted cell.
   Source: https://github.com/DimitrisMilios/VoxelCraft (MIT licence; idea only).
+
+- [ ] **HUD buttons cannot receive keyboard/controller focus** [P2] [accessibility] [size:M]
+  Why: `GameHUD._button()` sets every created button to `Control.FOCUS_NONE`, so pause, inventory, crafting and other button controls cannot be reached through normal keyboard/controller focus navigation.
+  Done when: HUD buttons can be traversed and activated with keyboard/controller input, and a debug check verifies focus is enabled for interactive buttons without breaking mouse clicks.
+  Hints: `scripts/ui/game_hud.gd` `_button()` and `debug/ui_contract_check.gd`.
