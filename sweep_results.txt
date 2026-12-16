@@ -1,0 +1,227 @@
+exit=1
+=== terrain_atlas_check ===
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ATLAS PASS: atlas image builds 
+ATLAS PASS: atlas is 256x256 size=256x256
+ATLAS PASS: atlas is RGB8 
+ATLAS PASS: atlas is deterministic 
+ATLAS PASS: every tile has pixel detail detailed=49/49 flat=[]
+ATLAS PASS: block definitions load count=84
+ATLAS PASS: every non-air block has a material missing=[]
+ATLAS PASS: all tile indices are in range 
+ATLAS PASS: dirt grass side differs from top tiles=(1, 28, 2)
+ATLAS PASS: dirt uses grass top top=1
+ATLAS PASS: ashen_soil grass side differs from top tiles=(1, 28, 2)
+ATLAS PASS: ashen_soil uses grass top top=1
+ATLAS PASS: hush_soil grass side differs from top tiles=(1, 28, 2)
+ATLAS PASS: hush_soil uses grass top top=1
+ATLAS PASS: jungle_grass grass side differs from top tiles=(1, 29, 10)
+ATLAS PASS: jungle_grass uses grass top top=1
+ATLAS PASS: corrupted_grass grass side differs from top tiles=(1, 30, 2)
+ATLAS PASS: corrupted_grass uses grass top top=1
+ATLAS PASS: crimson_grass grass side differs from top tiles=(1, 30, 2)
+ATLAS PASS: crimson_grass uses grass top top=1
+ATLAS PASS: hallowed_grass grass side differs from top tiles=(1, 31, 2)
+ATLAS PASS: hallowed_grass uses grass top top=1
+ATLAS PASS: biome grass sides are distinct dirt=28 jungle=29 evil=30 hallow=31
+ATLAS PASS: jungle/evil/hallow leaf materials are distinct distinct=3
+ATLAS PASS: corruption and crimson share the evil leaf material 
+ATLAS PASS: coal_ore differs from stone 
+ATLAS PASS: copper_ore differs from stone 
+ATLAS PASS: iron_ore differs from stone 
+ATLAS PASS: silver_ore differs from stone 
+ATLAS PASS: gold_ore differs from stone 
+ATLAS PASS: ancient_ore differs from stone 
+ATLAS PASS: frost_crystal_ore differs from stone 
+ATLAS PASS: volcanic_crystal_ore differs from stone 
+ATLAS PASS: ore materials are varied distinct=2
+ATLAS PASS: ocean sand differs from desert sand desert=6 ocean=33
+ATLAS PASS: mesher UVs stay inside their tile cell 
+TERRAIN ATLAS CHECK PASS: 49 tiles, per-face materials, deterministic atlas and in-cell UVs
+exit=0
+=== building_extra_check ===
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ITEMDB: loaded 79 item definitions
+WORLD spawn ready: loaded=303 generated=303 lit=74 meshed=72
+EXTRA PASS: world generated frames=521
+EXTRA PASS: block registered chair
+EXTRA PASS: block registered wood_stairs_n
+EXTRA PASS: block registered wood_stairs_e
+EXTRA PASS: block registered wood_stairs_s
+EXTRA PASS: block registered wood_stairs_w
+EXTRA PASS: block registered stone_stairs_n
+EXTRA PASS: block registered stone_stairs_e
+EXTRA PASS: block registered stone_stairs_s
+EXTRA PASS: block registered stone_stairs_w
+EXTRA PASS: chair declares seating 
+EXTRA PASS: chair is walk-through 
+EXTRA PASS: chair is not a crafting station 
+EXTRA PASS: stair fixture mapped wood_stairs_n
+EXTRA PASS: stair fixture names its facing wood_stairs_n
+EXTRA PASS: stair fixture mapped wood_stairs_e
+EXTRA PASS: stair fixture names its facing wood_stairs_e
+EXTRA PASS: stair fixture mapped wood_stairs_s
+EXTRA PASS: stair fixture names its facing wood_stairs_s
+EXTRA PASS: stair fixture mapped wood_stairs_w
+EXTRA PASS: stair fixture names its facing wood_stairs_w
+EXTRA PASS: item exists chair
+EXTRA PASS: item exists wood_stairs
+EXTRA PASS: item exists stone_stairs
+RECIPEDB: loaded 42 recipes
+EXTRA PASS: recipe exists craft_chair
+EXTRA PASS: recipe exists craft_wood_stairs
+EXTRA PASS: recipe exists craft_stone_stairs
+EXTRA PASS: wood stairs come four at a time 
+EXTRA PASS: stairs need a workbench 
+EXTRA PASS: new chest is empty 
+EXTRA PASS: chest has 20 slots 
+EXTRA PASS: deposit fits 
+EXTRA PASS: deposit is counted 
+EXTRA PASS: deposit fills more stacks 
+EXTRA PASS: both deposits kept limit=999
+EXTRA PASS: take hands back a stack 
+EXTRA PASS: take reduced the chest 
+EXTRA PASS: containers deserialize 
+EXTRA PASS: container contents survive a save round trip 
+EXTRA PASS: room chunk loaded frames=0
+EXTRA PASS: torch places inside 
+EXTRA PASS: chair places inside 
+EXTRA PASS: workbench places inside 
+EXTRA PASS: chest places inside 
+EXTRA PASS: room is sealed reason=
+EXTRA PASS: room has a door 
+EXTRA PASS: room has light 
+EXTRA PASS: room has seating 
+EXTRA PASS: room has a table 
+EXTRA PASS: room qualifies as a house HOUSE READY  ·  27 CELLS
+EXTRA PASS: house volume counted volume=27
+EXTRA PASS: a house without a chair is rejected 
+EXTRA PASS: missing chair is reported 
+EXTRA PASS: reason names the chair 
+EXTRA PASS: reason names the table 
+EXTRA PASS: an open door leaves the house unsealed 
+EXTRA PASS: open door is reported as not sealed 
+EXTRA PASS: a hole in the roof is reported as not sealed 
+EXTRA PASS: open sky is not a house 
+EXTRA PASS: a placed torch bakes light into the room level=15 frames=10
+EXTRA PASS: torchlight fills the interior level=13
+EXTRA PASS: solid walls stop torchlight level=0
+[Music] -> surface_day | track=surface_day.mp3 | biome=Forest depth=-1 day | fade=1.5s (first track)
+[Ambience] -> forest | depth=-1 | 2s crossfade
+EXTRA PASS: removing the torch bakes the room dark again level=0
+EXTRA PASS: an NPC exists to house 
+EXTRA PASS: HUD shows the house readout HOUSE READY  ·  27 CELLS
+EXTRA PASS: the NPC became a resident 
+EXTRA PASS: the NPC moved into the house 
+EXTRA PASS: crosshair finds the chest (78, 191, 75)
+EXTRA PASS: chest panel opens 
+EXTRA PASS: chest panel is visible 
+EXTRA PASS: panel shows 20 chest slots 
+EXTRA PASS: panel shows the player inventory 
+EXTRA PASS: a stone stack is in the bag 
+EXTRA PASS: clicking a bag stack deposits it total=25
+EXTRA PASS: the deposited bag slot is empty 
+EXTRA PASS: panel shows the chest count 
+EXTRA PASS: clicking a chest stack withdraws it 
+EXTRA PASS: the stones are back in the bag 
+EXTRA PASS: chest panel closes 
+EXTRA PASS: chest holds items before mining 
+EXTRA PASS: chest block is gone 
+EXTRA PASS: broken chest forgets its contents 
+EXTRA PASS: breaking a chest drops item entities drops=1
+EXTRA PASS: wood stairs item resolved 
+EXTRA PASS: looking north places a north stair wood_stairs_n
+EXTRA PASS: looking east places an east stair wood_stairs_e
+EXTRA PASS: looking south places a south stair wood_stairs_s
+EXTRA PASS: looking west places a west stair wood_stairs_w
+EXTRA PASS: east stair places 
+EXTRA PASS: stair keeps its facing 
+EXTRA PASS: stairs collide like a block 
+EXTRA PASS: a stair drops the stair item 
+EXTRA PASS: stair variants map to an item 
+EXTRA PASS: chest data is part of the gameplay save 
+EXTRA PASS: containers reset before restore 
+EXTRA PASS: chest contents restore from the save payload 
+BUILDING EXTRA CHECK PASS: chests, housing and stairs
+WARNING: 15 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 7 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+exit=0
+=== survival_check ===
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ITEMDB: loaded 79 item definitions
+WORLD spawn ready: loaded=297 generated=297 lit=75 meshed=72
+SURVIVAL PASS: world generated frames=518
+SURVIVAL PASS: enemy damage reduces health hp=70
+SURVIVAL PASS: damage cooldown blocks a same-frame second hit 
+SURVIVAL PASS: lethal damage kills the player 
+SURVIVAL PASS: death screen is shown 
+SURVIVAL PASS: respawn uses world.spawn_origin pos=(64.5, 192.0, 64.5)
+SURVIVAL PASS: respawn restores health 
+SURVIVAL PASS: death screen is hidden on respawn 
+SURVIVAL PASS: god mode blocks damage 
+SURVIVAL PASS: health regenerates in bright, low-Night light hp=50.5
+SURVIVAL PASS: HUD reports sheltered state SHELTERED
+SURVIVAL PASS: placing a beacon costs Arcane reserve=82
+SURVIVAL PASS: temporary light is serializable 
+SURVIVAL PASS: unlit high Night drains Arcane 82.0 -> 81.2
+SURVIVAL PASS: abandoned camps generate deterministically 
+SURVIVAL PASS: camp proximity query finds the site 
+SURVIVAL PASS: approaching a camp shows an environmental clue 
+SURVIVAL PASS: audio director is present in the main scene 
+SURVIVAL PASS: World and UI audio buses exist 
+SAVE PASS: user://worlds/139732 (1 cells in 1 chunks)
+LOAD PASS: user://worlds/139732 (1 edited cells, 1 override chunks)
+WORLD spawn ready: loaded=300 generated=300 lit=75 meshed=72
+SURVIVAL PASS: world generated frames=532
+SURVIVAL PASS: health survives save/load hp=63
+SURVIVAL PASS: Arcane reserve survives save/load reserve=41.04
+SURVIVAL PASS: inventory survives save/load 
+SURVIVAL PASS: god flag survives save/load 
+SURVIVAL PASS: placed lights survive save/load 
+SURVIVAL PASS: infinite-world streaming still works after reload 
+SURVIVAL CHECK PASS: mortality, light economy, clues, audio and persistence
+WARNING: 11 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 6 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+exit=0
+=== npc_check ===
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ITEMDB: loaded 79 item definitions
+WORLD spawn ready: loaded=302 generated=302 lit=74 meshed=72
+NPC PASS: world generated frames=532
+NPC PASS: npc registered in npcs group 
+ERROR: NPC FAIL: npc proximity detects player 
+   at: push_error (core/variant/variant_utility.cpp:1023)
+   GDScript backtrace (most recent call first):
+       [0] _check (res://debug/npc_check.gd:13)
+       [1] _run (res://debug/npc_check.gd:42)
+       [2] _wait_frames (res://debug/npc_check.gd:22)
+NPC PASS: dialogue opens 
+NPC PASS: dialogue panel visible 
+NPC PASS: first dialogue line shown Hello there.
+NPC PASS: dialogue advances Stay in the light.
+NPC PASS: dialogue closes after last line 
+WARNING: 11 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 6 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+exit=1
+=== menu_click_check ===
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+MENU CLICK SETTINGS         -> handled=true worlds=[]
+MENU CLICK CONTROLS         -> handled=true worlds=[]
+MENU CLICK CREDITS          -> handled=true worlds=[]
+MENU CLICK WORLD SELECTION  -> handled=true worlds=[]
+ITEMDB: loaded 79 item definitions
+MENU CLICK PLAY             -> handled=true worlds=["Main"]
+MENU CLICK CONTINUE         -> handled=true worlds=["Main"]
+exit=139
+SWEEP_DONE
