@@ -179,7 +179,7 @@ func _find_biome_column(biome: int, seed_value: int, from: Vector2i) -> Vector2i
 	var best_distance := INF
 	for z in range(from.y - 2048, from.y + 2049, 64):
 		for x in range(from.x - 2048, from.x + 2049, 64):
-			if BiomeManager.surface_biome(x, z) != biome:
+			if BiomeManager.dominant_biome(x, z) != biome:
 				continue
 			var distance := Vector2(float(x - from.x), float(z - from.y)).length()
 			if distance < best_distance:
@@ -196,6 +196,6 @@ func _teleport_to_biome(biome: int) -> Vector2i:
 	if center.x == 1 << 30:
 		center = BiomeManager.find_biome_center(biome, world.world_seed, from.x, from.y)
 	var surface := world.get_surface_height(center.x, center.y)
-	world.set_generation_focus(Vector3i(center.x, 0, center.y))
+	world.set_generation_focus(Vector3i(center.x, surface, center.y))
 	player.respawn_at(Vector3(float(center.x) + 0.5, float(surface) + 1.05, float(center.y) + 0.5))
 	return center

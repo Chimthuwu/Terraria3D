@@ -20,6 +20,10 @@ func _initialize() -> void:
 	while (not bool(world.is_generated) or not bool(player.spawned)) and frames < 900:
 		await process_frame
 		frames += 1
+	if not world.is_generated or not player.spawned:
+		push_error("VERTICAL_CHECK FAIL spawn timeout")
+		quit(1)
+		return
 	# Let the initial spawn burst settle, then freeze physics so gravity cannot
 	# drag the probe out of the window it is testing.
 	for _settle in range(30):
@@ -32,6 +36,7 @@ func _initialize() -> void:
 		var pos: Vector3 = player.global_position
 		var cell := Vector3i(floori(pos.x), int(target) - 2, floori(pos.z))
 		var chunk: Vector3i = world._chunk_of(cell)
+		var start := Time.get_ticks_msec()
 		var waited := 0
 		var ready: bool = world.is_chunk_ready(chunk)
 		player.global_position = Vector3(pos.x, float(target), pos.z)
@@ -56,7 +61,10 @@ func _initialize() -> void:
 				world.mesh_queue.size(), world.meshed_chunk_count, str(world.mesh_task_chunks)])
 		if not ok:
 			failures += 1
-		print("VERTICAL y=%d chunk=%s ready=%s lit=%s meshed=%s loaded=%s floor=%s frames=%d" % [
-			int(target), str(chunk), str(ready), str(lit), str(meshed), str(loaded), str(floor_found), waited])
+		print("VERTICAL y=%d chunk=%s ready=%s lit=%s meshed=%s loaded=%s floor=%s frames=%d ms=%d" % [
+			int(target), str(chunk), str(ready), str(lit), str(meshed), str(loaded), str(floor_found), waited, Time.get_ticks_msec() - start])
 	print("VERTICAL_CHECK %s failures=%d" % ["FAIL" if failures > 0 else "PASS", failures])
+	# Allow the audio mixer to release active crossfades after scene exit.
+	scene.queue_free()
+	await create_timer(0.15).timeout
 	quit(1 if failures > 0 else 0)

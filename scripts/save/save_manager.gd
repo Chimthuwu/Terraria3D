@@ -1,10 +1,10 @@
 extends RefCounted
 class_name WorldSave
 
-# Chunk-keyed sparse save format (v3). Terrain is a deterministic function of
+# Chunk-keyed sparse save format (v4). Terrain is a deterministic function of
 # the seed, so the save only journals the cells the player actually edited,
 # captured live from the world's block_edited signal. Each chunk section lists
-# (local x, y, z, block id) records of 3+1+2 bytes. On load the sparse records
+# (local x, y, z, block id) records of 3+2 bytes. On load the sparse records
 # are re-expanded into the dense per-chunk override arrays the world engine
 # consumes, by regenerating the base chunk and applying the edits.
 #
@@ -72,12 +72,34 @@ static func _copy_directory(source: String, destination: String) -> Error:
 	return OK
 
 
+# Only a fully verified pair is renamed to .ready. An interruption between
+# the two installs leaves the remaining file there for the next load.
+static func finish_pending(save_dir: String) -> bool:
+	var ready := save_dir.path_join(".ready")
+	if not DirAccess.dir_exists_absolute(ready):
+		return true
+	for name in [EDITS_FILE, METADATA_FILE]:
+		var pending := ready.path_join(name)
+		var target := save_dir.path_join(name)
+		if FileAccess.file_exists(pending):
+			if DirAccess.rename_absolute(pending, target) != OK:
+				push_error("SAVE: could not install " + target)
+				return false
+		elif not FileAccess.file_exists(target):
+			push_error("SAVE: missing transaction file " + target)
+			return false
+	return DirAccess.remove_absolute(ready) == OK
+
+
 static func save_world(world: Node, journal: BlockEditJournal, player_position: Vector3, extra_metadata: Dictionary = {}) -> bool:
 	ensure_legacy_user_data_migrated()
 	var save_dir := "user://worlds/%d" % world.world_seed
 	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(save_dir))
 	if dir_error != OK:
 		push_error("SAVE: could not create %s (%s)" % [save_dir, error_string(dir_error)])
+		return false
+	var staging := save_dir.path_join(".writing")
+	if not finish_pending(save_dir) or DirAccess.make_dir_recursive_absolute(staging) != OK:
 		return false
 	var by_chunk: Dictionary = {}
 	var chunk_size: float = float(world.CHUNK_SIZE)
@@ -100,7 +122,7 @@ static func save_world(world: Node, journal: BlockEditJournal, player_position: 
 			buffer.put_u8(local.y)
 			buffer.put_u8(local.z)
 			buffer.put_u16(int(entries[local]))
-	var edits_file := FileAccess.open_compressed(save_dir.path_join(EDITS_FILE), FileAccess.WRITE, FileAccess.COMPRESSION_DEFLATE)
+	var edits_file := FileAccess.open_compressed(staging.path_join(EDITS_FILE), FileAccess.WRITE, FileAccess.COMPRESSION_DEFLATE)
 	if edits_file == null:
 		push_error("SAVE: could not open edits file (%s)" % error_string(FileAccess.get_open_error()))
 		return false
@@ -118,12 +140,23 @@ static func save_world(world: Node, journal: BlockEditJournal, player_position: 
 		"player_stats": extra_metadata.get("player_stats", {}),
 		"m4": extra_metadata
 	}
-	var metadata_file := FileAccess.open(save_dir.path_join(METADATA_FILE), FileAccess.WRITE)
+	var metadata_file := FileAccess.open(staging.path_join(METADATA_FILE), FileAccess.WRITE)
 	if metadata_file == null:
 		push_error("SAVE: could not open metadata file (%s)" % error_string(FileAccess.get_open_error()))
 		return false
-	metadata_file.store_string(JSON.stringify(metadata))
+	var encoded := JSON.stringify(metadata)
+	metadata_file.store_string(encoded)
 	metadata_file.close()
+	var check := FileAccess.open_compressed(staging.path_join(EDITS_FILE), FileAccess.READ, FileAccess.COMPRESSION_DEFLATE)
+	if check == null or check.get_length() != buffer.get_size() or check.get_buffer(check.get_length()) != buffer.data_array:
+		push_error("SAVE: staged terrain verification failed")
+		return false
+	check.close()
+	if FileAccess.get_file_as_string(staging.path_join(METADATA_FILE)) != encoded:
+		push_error("SAVE: staged metadata verification failed")
+		return false
+	if DirAccess.rename_absolute(staging, save_dir.path_join(".ready")) != OK or not finish_pending(save_dir):
+		return false
 	print("SAVE PASS: %s (%d cells in %d chunks)" % [save_dir, journal.edits.size(), by_chunk.size()])
 	return true
 
@@ -131,6 +164,8 @@ static func save_world(world: Node, journal: BlockEditJournal, player_position: 
 static func load_world(seed: int, world: Node) -> Dictionary:
 	ensure_legacy_user_data_migrated()
 	var save_dir := "user://worlds/%d" % seed
+	if not finish_pending(save_dir):
+		return {}
 	var metadata_path := save_dir.path_join(METADATA_FILE)
 	var metadata_file := FileAccess.open(metadata_path, FileAccess.READ)
 	if metadata_file == null:
@@ -165,11 +200,19 @@ static func load_world(seed: int, world: Node) -> Dictionary:
 	var sparse: Dictionary = {}
 	var chunk_size: int = world.CHUNK_SIZE
 	var chunk_count := _to_signed(buffer.get_32())
+	if chunk_count < 0 or chunk_count != int(metadata.get("edited_chunks", chunk_count)):
+		push_error("LOAD: inconsistent chunk count")
+		return {}
+	var seen := {}
 	for index in range(chunk_count):
 		if buffer.get_available_bytes() < 16:
 			push_error("LOAD: truncated chunk header %d of %d" % [index, chunk_count])
 			return {}
 		var coords := Vector3i(_to_signed(buffer.get_32()), _to_signed(buffer.get_32()), _to_signed(buffer.get_32()))
+		if seen.has(coords):
+			push_error("LOAD: duplicate chunk")
+			return {}
+		seen[coords] = true
 		var entry_count := _to_signed(buffer.get_32())
 		if entry_count < 0 or buffer.get_available_bytes() < entry_count * 5:
 			push_error("LOAD: truncated chunk records for %s" % str(coords))
@@ -184,7 +227,13 @@ static func load_world(seed: int, world: Node) -> Dictionary:
 			if block_id < 0 or block_id >= world.block_defs.size():
 				push_error("LOAD: block id %d outside the palette" % block_id)
 				return {}
+			if sparse.has(cell):
+				push_error("LOAD: duplicate edit")
+				return {}
 			sparse[cell] = block_id
+	if buffer.get_available_bytes() != 0 or sparse.size() != int(metadata.get("edited_cells", sparse.size())):
+		push_error("LOAD: inconsistent edit count")
+		return {}
 	# Expand to the dense per-chunk overrides the world engine consumes: base
 	# terrain comes from the deterministic generator, then journal cells win.
 	var edited_cells: Dictionary = sparse.duplicate()

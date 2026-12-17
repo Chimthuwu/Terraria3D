@@ -43,6 +43,7 @@ func _ready() -> void:
 	blood_moon = get_parent().get_node_or_null("BloodMoonDirector") as BloodMoonDirector
 	rng.randomize()
 	boss_director = BossDirector.new()
+	add_child(boss_director)
 	boss_director.bosses = [WARDEN_BOSS]
 	if player != null:
 		boss_director.setup(player.progression)
@@ -265,9 +266,9 @@ func spawn_named(name: String) -> bool:
 	var target := player.position + forward * 4.0
 	var x := floori(target.x)
 	var z := floori(target.z)
-	if not world._inside_world(Vector3i(x, 0, z)) or not world.is_chunk_loaded_at(Vector3i(x, 20, z)):
-		return false
 	var surface := world.get_surface_height(x, z)
+	if not world.is_chunk_loaded_at(Vector3i(x, surface, z)):
+		return false
 	var enemy := _make_enemy(kind)
 	enemy.position = Vector3(float(x) + 0.5, float(surface) + 1.05, float(z) + 0.5)
 	get_parent().add_child(enemy)
@@ -286,7 +287,7 @@ func _debug_spawn(kind: int, count: int) -> void:
 			var distance := rng.randf_range(5.0, 8.0)
 			cell_x = floori(player.position.x + cos(angle) * distance)
 			cell_z = floori(player.position.z + sin(angle) * distance)
-			if world._inside_world(Vector3i(cell_x, 0, cell_z)) and world.is_chunk_loaded_at(Vector3i(cell_x, 20, cell_z)):
+			if world._inside_world(Vector3i(cell_x, 0, cell_z)) and world.is_chunk_loaded_at(Vector3i(cell_x, world.get_surface_height(cell_x, cell_z), cell_z)):
 				found_column = true
 				break
 		if not found_column:

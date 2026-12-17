@@ -218,6 +218,7 @@ var player_camera: Camera3D
 # spawn column. Tracking the camera that early recentres streaming on the
 # origin and unloads the spawn area, so main.gd enables this after spawn.
 var player_tracking := false
+var _restore_focus := Vector3.INF
 var slow_frame_streak := 0
 # Per-frame main-thread microseconds for the streaming stages. Diagnostics only;
 # the probe reads it to attribute spikes without a profiler build.
@@ -263,14 +264,15 @@ var mesh_set: Dictionary = {}
 var mesh_results: Dictionary = {}
 var mesh_task_ids := PackedInt64Array([-1, -1, -1, -1])
 var mesh_task_chunks: Array[Vector3i] = [INVALID_CHUNK, INVALID_CHUNK, INVALID_CHUNK, INVALID_CHUNK]
-var mesh_task_revisions := PackedInt32Array([-1, -1, -1, -1])
+var next_mesh_revision := 0
 var worker_mutex := Mutex.new()
 
 
 func _ready() -> void:
 	_load_block_palette()
 	liquid_sim.configure(self)
-	BiomeManager.configure(world_seed)
+	_configure_generation()
+	BiomeManager.set_hallow_enabled(false)
 	player_camera = get_parent().get_node_or_null("Player/Camera3D") as Camera3D
 	sun_light = get_parent().get_node_or_null("DirectionalLight3D") as DirectionalLight3D
 	vegetation = VegetationScript.new()
@@ -288,16 +290,24 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if light_pad_task_id != -1:
-		WorkerThreadPool.wait_for_task_completion(light_pad_task_id)
-		light_pad_task_id = -1
-	for slot in range(MAX_WORKERS):
-		if generation_task_ids[slot] != -1:
-			WorkerThreadPool.wait_for_task_completion(generation_task_ids[slot])
-			generation_task_ids[slot] = -1
-		if mesh_task_ids[slot] != -1:
-			WorkerThreadPool.wait_for_task_completion(mesh_task_ids[slot])
-			mesh_task_ids[slot] = -1
+	var start := Time.get_ticks_usec()
+	_stop_workers()
+	if trace_pipeline:
+		print("STREAM teardown_us=", Time.get_ticks_usec() - start, " totals=", stream_counts)
+
+
+var trace_pipeline := OS.has_environment("T3D_TRACE")
+var stream_start := Time.get_ticks_msec()
+var stream_frame := Engine.get_process_frames()
+var stream_counts := {"gen_sent": 0, "gen_done": 0, "lit": 0, "mesh_sent": 0, "mesh_done": 0, "pop_light_us": 0}
+
+
+func _configure_generation() -> void:
+	# Populate shared noise tables once before dispatch, including on reload.
+	BiomeManager.configure(world_seed)
+	WorldCaves.configure(world_seed)
+	WorldOres.configure(world_seed)
+	WorldBiomes.configure(world_seed)
 
 
 func _process(delta: float) -> void:
@@ -425,6 +435,8 @@ func _create_detail_texture() -> ImageTexture:
 func _interest_position() -> Vector3:
 	# Until the spawn area is ready the camera still sits at the origin, so use
 	# the spawn column as the streaming/light priority point.
+	if not is_generated and _restore_focus.is_finite():
+		return _restore_focus
 	if is_generated and player_tracking and is_instance_valid(player_camera):
 		return player_camera.global_position
 	return Vector3(float(SPAWN_CHUNK.x * CHUNK_SIZE + 8), float(spawn_height() + 2), float(SPAWN_CHUNK.y * CHUNK_SIZE + 8))
@@ -533,7 +545,6 @@ func _pop_nearest_generation() -> Vector3i:
 			best_index = index
 	var coords := generation_queue[best_index]
 	generation_queue.remove_at(best_index)
-	generation_set.erase(coords)
 	return coords
 
 
@@ -547,6 +558,8 @@ func _fill_generation_workers() -> void:
 		var coords := _pop_nearest_generation()
 		if coords == INVALID_CHUNK:
 			return
+		if trace_pipeline:
+			stream_counts.gen_sent += 1
 		generation_task_chunks[slot] = coords
 		generation_task_ids[slot] = WorkerThreadPool.add_task(Callable(self, "_generate_chunk_task").bind(coords))
 		dispatched += 1
@@ -572,6 +585,8 @@ func _process_generation() -> void:
 		if Time.get_ticks_usec() - frame_start >= GENERATION_INSTALL_BUDGET_USEC:
 			break
 		var coords: Vector3i = pending_installs.pop_front()
+		# Reserve the coordinate until handoff, even if streaming moves.
+		generation_set.erase(coords)
 		# The worker owns writes to generation_results; the main thread must
 		# take the same mutex before reading and erasing, or the dictionary can
 		# be rehashed mid-access.
@@ -612,16 +627,19 @@ func _install_chunk(coords: Vector3i, blocks: PackedByteArray) -> void:
 	var light := PackedByteArray()
 	light.resize(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE)
 	light.fill(0)
+	next_mesh_revision += 1
 	chunk_records[coords] = {
 		"blocks": blocks,
 		"light": light,
 		"light_ready": false,
 		"light_counted": false,
-		"revision": 0,
+		"revision": next_mesh_revision,
 		"mesh_installed": false,
 		"node": chunk,
 		"sources": [],
 	}
+	if trace_pipeline:
+		stream_counts.gen_done += 1
 	generated_chunk_count += 1
 	_collect_chunk_sources(coords)
 	_enqueue_light(coords)
@@ -725,11 +743,13 @@ func _check_spawn_ready() -> void:
 		for offset_x in range(-SPAWN_READY_COLUMNS, SPAWN_READY_COLUMNS + 1):
 			var window := _vertical_window(_interest_position())
 			for chunk_y in range(window.x, window.y + 1):
-				var coords := Vector3i(SPAWN_CHUNK.x + offset_x, chunk_y, SPAWN_CHUNK.y + offset_z)
+				var coords := Vector3i(stream_center.x + offset_x, chunk_y, stream_center.y + offset_z)
 				var record: Dictionary = chunk_records.get(coords, {})
 				if record.is_empty() or not bool(record["light_ready"]) or not bool(record["mesh_installed"]):
 					return
 	is_generated = true
+	if trace_pipeline:
+		print("STREAM spawn_ms=", Time.get_ticks_msec() - stream_start, " frames=", Engine.get_process_frames() - stream_frame, " totals=", stream_counts)
 	print("WORLD spawn ready: loaded=%d generated=%d lit=%d meshed=%d" % [chunk_records.size(), generated_chunk_count, initialized_light_chunks, meshed_chunk_count])
 
 
@@ -784,6 +804,7 @@ func _process_light_updates() -> void:
 			worker_mutex.unlock()
 			var pad_record: Dictionary = chunk_records.get(pad_coords, {})
 			if pad_record.is_empty() or bool(pad_record["light_ready"]) or int(pad_record["revision"]) != pad_revision:
+				_enqueue_light(pad_coords)
 				continue
 			var begin_start := Time.get_ticks_usec()
 			active_light_state = LightPropagator.begin_chunk(padded, pad_coords, static_light_sources, attenuation, int(block_ids[&"stone"]))
@@ -791,7 +812,10 @@ func _process_light_updates() -> void:
 			active_light_coords = pad_coords
 			has_active_light = true
 		if not has_active_light:
+			var pop_start := Time.get_ticks_usec() if trace_pipeline else 0
 			var coords := _pop_light()
+			if trace_pipeline:
+				stream_counts.pop_light_us += Time.get_ticks_usec() - pop_start
 			if coords == INVALID_CHUNK:
 				break
 			var record: Dictionary = chunk_records.get(coords, {})
@@ -820,7 +844,9 @@ func _process_light_updates() -> void:
 		record["light"] = new_light
 		record["light_ready"] = true
 		record["light_counted"] = true
-		record["revision"] = int(record["revision"]) + 1
+		_bump_revision(record)
+		if trace_pipeline:
+			stream_counts.lit += 1
 		chunk_light_changed.emit(coords, new_light)
 		_queue_mesh(coords)
 		for offset in [Vector3i.RIGHT, Vector3i.LEFT, Vector3i.UP, Vector3i.DOWN, Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
@@ -1081,8 +1107,9 @@ func _fill_mesh_workers() -> void:
 		var snapshot_start := Time.get_ticks_usec()
 		var snapshot := _make_mesh_snapshot(coords)
 		perf_usec["snapshot"] = Time.get_ticks_usec() - snapshot_start
+		if trace_pipeline:
+			stream_counts.mesh_sent += 1
 		mesh_task_chunks[slot] = coords
-		mesh_task_revisions[slot] = revision
 		var sources_start := Time.get_ticks_usec()
 		var chunk_sources := _light_sources_for_chunk(coords)
 		perf_usec["sources"] = Time.get_ticks_usec() - sources_start
@@ -1092,9 +1119,10 @@ func _fill_mesh_workers() -> void:
 
 func _mesh_chunk_task(coords: Vector3i, revision: int, block_snapshot: PackedByteArray, light_snapshot: PackedByteArray, light_sources: Array) -> void:
 	var sky_snapshot := _build_sky_snapshot(coords * CHUNK_SIZE, block_snapshot)
+	var start_us := Time.get_ticks_usec()
 	var mesh_data := Mesher.build(block_snapshot, light_snapshot, sky_snapshot, palette, air_id, fixture_ids, emissive_ids, light_sources, terrain_tiles)
 	worker_mutex.lock()
-	mesh_results[coords] = {"revision": revision, "mesh": mesh_data}
+	mesh_results[coords] = {"revision": revision, "mesh": mesh_data, "us": Time.get_ticks_usec() - start_us, "sources": light_sources.size()}
 	worker_mutex.unlock()
 
 
@@ -1111,6 +1139,10 @@ func _process_mesh_pipeline() -> void:
 	var ready_entries: Array = []
 	worker_mutex.lock()
 	for entry_key in mesh_results.keys():
+		# Leave results in place until the slot has been joined. Otherwise
+		# a stale revision cannot requeue while its slot still looks busy.
+		if mesh_task_chunks.has(entry_key):
+			continue
 		if ready_entries.size() >= MAX_MESH_COMMITS_PER_FRAME:
 			break
 		ready_entries.append([entry_key, mesh_results[entry_key]])
@@ -1119,6 +1151,8 @@ func _process_mesh_pipeline() -> void:
 	for pair in ready_entries:
 		var coords: Vector3i = pair[0]
 		var entry: Dictionary = pair[1]
+		if trace_pipeline and (entry.us > 250000 or coords == Vector3i(4, 3, 4)):
+			print("STREAM mesh=", coords, " sources=", entry.sources, " us=", entry.us)
 		var record: Dictionary = chunk_records.get(coords, {})
 		if record.is_empty():
 			continue
@@ -1126,6 +1160,8 @@ func _process_mesh_pipeline() -> void:
 			_queue_mesh(coords)
 			continue
 		var commit_start := Time.get_ticks_usec()
+		if trace_pipeline:
+			stream_counts.mesh_done += 1
 		_apply_mesh_result(coords, entry["mesh"])
 		perf_usec["commit"] = Time.get_ticks_usec() - commit_start
 	_fill_mesh_workers()
@@ -1139,6 +1175,7 @@ func _apply_mesh_result(coords: Vector3i, result: Dictionary) -> void:
 	var chunk = record["node"]
 	var vertices: PackedVector3Array = result["vertices"]
 	chunk.install_geometry(vertices, result["normals"], result["colors"], result["uv2"], result.get("uvs", PackedVector2Array()))
+	record["installed_revision"] = record["revision"]
 	if not bool(record["mesh_installed"]):
 		record["mesh_installed"] = true
 		meshed_chunk_count += 1
@@ -1216,15 +1253,20 @@ func _build_sky_snapshot(origin: Vector3i, block_snapshot: PackedByteArray) -> P
 	sky_snapshot.fill(0)
 	for z in range(-1, CHUNK_SIZE + 1):
 		for x in range(-1, CHUNK_SIZE + 1):
-			var sky_value := BiomeManager.sky_mode(origin.x + x, origin.z + z)
+			var column := BiomeManager.column_info(origin.x + x, origin.z + z)
+			var sky_value := column.y
 			if sky_value <= 0:
 				continue
 			var y := CHUNK_SIZE
 			while y >= -1:
 				var snapshot_index := (x + 1) + (y + 1) * 18 + (z + 1) * 18 * 18
-				if int(block_snapshot[snapshot_index]) != air_id:
-					break
 				var world_y := origin.y + y
+				if int(block_snapshot[snapshot_index]) != air_id:
+					# Faces read the solid cell's UV2. A cave ceiling outside
+					# this halo must not turn a deep floor into open sky.
+					if y < CHUNK_SIZE and world_y >= column.x:
+						sky_snapshot[snapshot_index] = sky_value
+					break
 				if world_y >= 0 and world_y < WORLD_Y:
 					sky_snapshot[snapshot_index] = sky_value
 				y -= 1
@@ -1364,18 +1406,24 @@ func _mark_cell_and_border_chunks(cell: Vector3i) -> void:
 	var chunk_cell := _chunk_of(cell)
 	_mark_chunk(chunk_cell)
 	if cell.x % CHUNK_SIZE == 0: _mark_chunk(chunk_cell + Vector3i(-1, 0, 0))
-	if cell.x % CHUNK_SIZE == CHUNK_SIZE - 1: _mark_chunk(chunk_cell + Vector3i(1, 0, 0))
+	if posmod(cell.x, CHUNK_SIZE) == CHUNK_SIZE - 1: _mark_chunk(chunk_cell + Vector3i(1, 0, 0))
 	if cell.y % CHUNK_SIZE == 0: _mark_chunk(chunk_cell + Vector3i(0, -1, 0))
 	if cell.y % CHUNK_SIZE == CHUNK_SIZE - 1: _mark_chunk(chunk_cell + Vector3i(0, 1, 0))
 	if cell.z % CHUNK_SIZE == 0: _mark_chunk(chunk_cell + Vector3i(0, 0, -1))
-	if cell.z % CHUNK_SIZE == CHUNK_SIZE - 1: _mark_chunk(chunk_cell + Vector3i(0, 0, 1))
+	if posmod(cell.z, CHUNK_SIZE) == CHUNK_SIZE - 1: _mark_chunk(chunk_cell + Vector3i(0, 0, 1))
+
+
+# An unloaded and reinstalled coordinate must never match an older job.
+func _bump_revision(record: Dictionary) -> void:
+	next_mesh_revision += 1
+	record["revision"] = next_mesh_revision
 
 
 func _mark_chunk(coords: Vector3i) -> void:
 	var record: Dictionary = chunk_records.get(coords, {})
 	if record.is_empty():
 		return
-	record["revision"] = int(record["revision"]) + 1
+	_bump_revision(record)
 	_queue_mesh(coords)
 
 
@@ -1547,15 +1595,18 @@ func restore_save(save_data: Dictionary) -> bool:
 	var metadata: Dictionary = save_data.get("metadata", {})
 	if metadata.is_empty():
 		return false
-	world_seed = int(metadata.get("seed", world_seed))
 	_stop_workers()
+	if vegetation != null:
+		vegetation.restore_felled_sites(metadata.get("m4", {}).get("felled_sites", {}))
+	world_seed = int(metadata.get("seed", world_seed))
 	if water != null:
 		water.wait_for_pending()
+		water.clear()
 	liquid_sim.clear()
 	modified_chunks = save_data.get("edits", {}).duplicate()
 	# Safe now that no worker is inside a generation task reading the old field
 	# set: BiomeManager is reseeded here, not mid-regeneration.
-	BiomeManager.configure(world_seed)
+	_configure_generation()
 	for key in chunk_records.keys():
 		var record: Dictionary = chunk_records[key]
 		var node = record["node"]
@@ -1585,6 +1636,10 @@ func restore_save(save_data: Dictionary) -> bool:
 	light_completion_logged = false
 	stream_center = Vector2i(1 << 30, 1 << 30)
 	stream_vertical = Vector2i(-1, -1)
+	_restore_focus = Vector3.INF
+	var saved: Array = metadata.get("player_position", [])
+	if saved.size() == 3:
+		_restore_focus = Vector3(saved[0], saved[1], saved[2])
 	is_generated = false
 	_update_streaming(true)
 	return true

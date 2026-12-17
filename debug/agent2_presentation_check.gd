@@ -45,12 +45,12 @@ func _run(main: Node) -> void:
 	_check(legacy == null or bool(legacy.get("disabled")), "legacy ArcaneCaster is disabled")
 
 	var hud: CanvasLayer = main.get_node("HUD") as CanvasLayer
-	var vp: Vector2 = hud.get_viewport().size
+	var vp: Vector2 = Vector2(ProjectSettings.get_setting("display/window/size/viewport_width"), ProjectSettings.get_setting("display/window/size/viewport_height"))
 	var crosshair := hud.get_node_or_null("Crosshair") as Control
 	_check(crosshair != null and absf(crosshair.position.x - (vp.x * 0.5 - 6.0)) < 1.0,
 		"crosshair centred", str(crosshair.position if crosshair != null else Vector2.ZERO))
 	var hotbar: Panel = hud.get_node_or_null("HotbarPanel") as Panel
-	_check(hotbar != null and hotbar.position.y > vp.y - 80.0, "hotbar anchored to bottom", str(hotbar.position if hotbar != null else Vector2.ZERO))
+	_check(hotbar != null and hotbar.position.is_equal_approx(Vector2(12, 12)), "hotbar anchored to top left", str(hotbar.position if hotbar != null else Vector2.ZERO))
 	var loadout: Panel = hud.get_node_or_null("LoadoutPanel") as Panel
 	_check(loadout == null or not loadout.visible, "legacy loadout card hidden")
 	var labels: Array[String] = []

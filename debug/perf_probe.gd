@@ -19,6 +19,7 @@ var player: VoxelPlayer
 var vegetation: WorldVegetation
 var water: ToxicWater
 
+var previous_us := 0
 var phase := "boot"
 var frame_index := 0
 var samples: Array[float] = []
@@ -41,8 +42,7 @@ func _initialize() -> void:
 	main.process_mode = Node.PROCESS_MODE_ALWAYS
 	world = main.get_node("VoxelWorld") as VoxelWorld
 	player = main.get_node("Player") as VoxelPlayer
-	player.set_physics_process(false)
-	player.set_process(false)
+
 
 
 func _process(delta: float) -> bool:
@@ -51,19 +51,21 @@ func _process(delta: float) -> bool:
 	# main.gd pauses on focus loss; keep the probe running regardless.
 	root.get_tree().paused = false
 	frame_index += 1
-	if not world.is_generated:
+	if not world.is_generated or not player.spawned:
 		return false
 	if phase == "boot":
+		player.set_physics_process(false)
+		player.set_process(false)
 		# Grab decoration nodes only after the world's _ready has built them.
 		vegetation = world.vegetation
 		water = world.water
 		phase = "settle"
 		frame_index = 0
 		DisplayServer.window_move_to_foreground()
-		print("PROBE spawn ready at frame %d: loaded=%d lit=%d meshed=%d" % [world.generated_chunk_count, world.chunk_records.size(), world.initialized_light_chunks, world.meshed_chunk_count])
+		print("PROBE spawn ready at frame %d: loaded=%d lit=%d meshed=%d" % [Engine.get_process_frames(), world.chunk_records.size(), world.initialized_light_chunks, world.meshed_chunk_count])
 		return false
 	if phase == "settle":
-		var settled := world.generation_queue.is_empty() and world.light_queue.is_empty() and not world.has_active_light and world.mesh_queue.is_empty() and world.generation_results.is_empty() and world.mesh_results.is_empty()
+		var settled := world.generation_queue.is_empty() and world.light_queue.is_empty() and not world.has_active_light and world.mesh_queue.is_empty() and world.generation_set.is_empty() and world.mesh_task_ids.count(-1) == world.MAX_WORKERS and world.light_pad_task_id == -1
 		if not settled and frame_index < SETTLE_TIMEOUT:
 			return false
 		phase = "warmup"
@@ -95,6 +97,7 @@ func _process(delta: float) -> bool:
 	if phase == "travel":
 		player.position += travel_direction * TRAVEL_SPEED * delta
 		player.global_position = player.position
+		player._update_camera(delta)
 		_sample(delta)
 		if player.position.distance_to(travel_start) >= TRAVEL_DISTANCE:
 			_report("TRAVEL")
@@ -104,7 +107,9 @@ func _process(delta: float) -> bool:
 
 
 func _sample(delta: float) -> void:
-	var ms := delta * 1000.0
+	var now := Time.get_ticks_usec()
+	var ms := (now - previous_us) / 1000.0 if previous_us else delta * 1000.0
+	previous_us = now
 	samples.append(ms)
 	max_draw_calls = maxi(max_draw_calls, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 	max_objects = maxi(max_objects, int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))

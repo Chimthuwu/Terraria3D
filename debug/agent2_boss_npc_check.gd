@@ -27,11 +27,11 @@ func _run(main: Node) -> void:
 	var player: VoxelPlayer = main.get_node("Player") as VoxelPlayer
 	var director: EnemyDirector = main.get_node("EnemyDirector") as EnemyDirector
 	var frames := 0
-	while not world.is_generated and frames < 6000:
+	while (not world.is_generated or not player.spawned) and frames < 6000:
 		await process_frame
 		frames += 1
-	_check(world.is_generated, "world ready", "frames=%d" % frames)
-	if not world.is_generated:
+	_check(world.is_generated and player.spawned, "world ready", "frames=%d" % frames)
+	if not world.is_generated or not player.spawned:
 		quit(1)
 		return
 	await process_frame
@@ -103,6 +103,8 @@ func _run(main: Node) -> void:
 	_check(MiningSystem.place_block(world, target, &"stone") and world.get_block_id(target) == block_id,
 		"block placement through MiningSystem works")
 
+	main.queue_free()
+	await create_timer(0.2).timeout
 	if failures > 0:
 		print("AGENT2 BOSS/NPC RESULT: %d/%d failed" % [failures, checks])
 		quit(1)

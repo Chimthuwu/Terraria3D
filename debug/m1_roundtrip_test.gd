@@ -40,9 +40,9 @@ func _save_phase() -> void:
 	var journal := BlockEditJournal.new()
 	var samples: Array = []
 	for sample_index in range(20):
-		var x := 3 + sample_index * 5
-		var y := 2 + (sample_index * 7) % 55
-		var z := 24 + (sample_index % 5) * 9
+		var x := 54 + sample_index
+		var y := int(world.spawn_height()) - 1 - sample_index % 4
+		var z := 55 + (sample_index % 5) * 5
 		var block_id: int = world.block_ids[&"iron_ore"] if sample_index % 2 == 0 else world.block_ids[&"air"]
 		if not world.set_block(Vector3i(x, y, z), block_id):
 			continue
@@ -52,7 +52,7 @@ func _save_phase() -> void:
 		push_error("M2 round-trip save phase could only edit %d sample cells" % samples.size())
 		quit(1)
 		return
-	if not SaveSystem.save_world(world, journal, Vector3(64.5, 30.0, 64.5)):
+	if not SaveSystem.save_world(world, journal, Vector3(64.5, world.spawn_height() + 1.0, 64.5)):
 		push_error("M2 round-trip save phase failed to write save files")
 		quit(1)
 		return

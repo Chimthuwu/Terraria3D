@@ -52,6 +52,7 @@ var inv_craft_list: GridContainer
 var status_label: Label
 var hint_panel: Panel
 var hint_label: Label
+var respawn_button: Button
 var death_overlay: Control
 var world_hint_label: Label
 var world_hint_time := 0.0
@@ -188,7 +189,7 @@ func _ready() -> void:
 		if player.get("inventory") != null:
 			player.inventory.changed.connect(_refresh_inventory_panel)
 			player.inventory.selection_changed.connect(_refresh_inventory_panel)
-			player.inventory.equipment_changed.connect(_refresh_inventory_panel)
+			player.inventory.equipment_changed.connect(_refresh_inventory_panel.unbind(2))
 		if player.get("weapons") != null:
 			player.weapons.mana_changed.connect(_on_mana_changed)
 		if player.has_signal("container_requested"):
@@ -419,7 +420,7 @@ func _build_death() -> void:
 	death_overlay.add_child(dim)
 
 	var panel := Panel.new()
-	panel.position = Vector2(197, 130)
+	panel.position = Vector2(410, 250)
 	panel.size = Vector2(460, 220)
 	panel.add_theme_stylebox_override("panel", _style(Color(0.05, 0.02, 0.02, 0.97), Color(0.62, 0.16, 0.14, 0.8), 1, 5))
 	death_overlay.add_child(panel)
@@ -440,6 +441,7 @@ func _build_death() -> void:
 	panel.add_child(note)
 
 	var button := _button("RESPAWN")
+	respawn_button = button
 	button.position = Vector2(130, 148)
 	button.size = Vector2(200, 32)
 	button.pressed.connect(_on_respawn_pressed)
@@ -453,6 +455,7 @@ func _build_death() -> void:
 
 func show_death() -> void:
 	death_overlay.visible = true
+	respawn_button.grab_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -506,14 +509,14 @@ func _update_environment() -> void:
 func _button(text: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.focus_mode = Control.FOCUS_NONE
+	button.focus_mode = Control.FOCUS_ALL
 	button.add_theme_font_size_override("font_size", 11)
 	button.add_theme_color_override("font_color", TEXT_PALE)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_stylebox_override("normal", _style(Color(0.07, 0.10, 0.12, 0.95), Color(0.2, 0.45, 0.42, 0.7), 1, 3))
 	button.add_theme_stylebox_override("hover", _style(Color(0.10, 0.22, 0.21, 0.98), Color(0.3, 0.9, 0.78, 0.9), 1, 3))
 	button.add_theme_stylebox_override("pressed", _style(Color(0.06, 0.15, 0.14, 1.0), ACCENT_CYAN, 1, 3))
-	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, ACCENT_CYAN, 2, 3))
 	return button
 
 
@@ -530,7 +533,7 @@ func _build_pause() -> void:
 	pause_overlay.add_child(dim)
 
 	var panel := Panel.new()
-	panel.position = Vector2(197, 80)
+	panel.position = Vector2(410, 200)
 	panel.size = Vector2(460, 320)
 	panel.add_theme_stylebox_override("panel", _style(Color(0.035, 0.055, 0.07, 0.97), PANEL_BORDER, 1, 5))
 	pause_overlay.add_child(panel)
@@ -855,17 +858,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		close_chest()
 		get_viewport().set_input_as_handled()
 		return
-	# NPC interaction: E near an NPC opens dialogue instead of the player's build action.
-	if (not dialogue_open) and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
-		var npc := _nearest_npc()
-		if npc != null:
-			open_dialogue(npc)
-			get_viewport().set_input_as_handled()
-			return
+	# A resident standing by storage must not intercept the targeted chest.
 	if (not dialogue_open) and (not chest_visible) and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
 		var chest_target := _chest_under_crosshair()
 		if chest_target != Vector3i(-1, -1, -1):
 			open_chest(chest_target)
+			get_viewport().set_input_as_handled()
+			return
+		var npc := _nearest_npc()
+		if npc != null:
+			open_dialogue(npc)
 			get_viewport().set_input_as_handled()
 			return
 	if dialogue_open:
@@ -926,6 +928,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func pause_game() -> void:
 	paused = true
 	pause_overlay.visible = true
+	pause_buttons[0].grab_focus()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -1024,6 +1027,8 @@ func _layout_for_viewport() -> void:
 		status_label.position = Vector2(cx - 300.0, vp.y - 142.0)
 	if world_hint_label != null:
 		world_hint_label.position = Vector2(cx - 300.0, 70.0)
+	if chest_panel != null:
+		chest_panel.position = ((vp - chest_panel.size) * 0.5).round()
 	if interaction_label != null:
 		interaction_label.position = Vector2(cx - 177.0, vp.y - 154.0)
 	if notification_label != null:
@@ -1201,29 +1206,17 @@ func _build_interaction() -> void:
 	add_child(interaction_label)
 
 func _update_interaction() -> void:
-	if not is_instance_valid(player):
-		interaction_label.visible = false
+	interaction_label.visible = false
+	if not is_instance_valid(player) or dialogue_open or chest_visible or inventory_visible or crafting_visible or guide_visible:
 		return
-	var near_npc := false
-	var npc_name := ""
-	for node in get_tree().get_nodes_in_group("npc"):
-		if node is Node3D:
-			var n := node as Node3D
-			if n.global_position.distance_to(player.global_position) <= 3.5:
-				near_npc = true
-				if node.has_method("get") and node.get("display_name") != null:
-					npc_name = String(node.get("display_name"))
-				elif node.has_method("get") and node.get("npc_name") != null:
-					npc_name = String(node.get("npc_name"))
-				break
-	if dialogue_open:
-		interaction_label.visible = false
-		return
-	if near_npc:
-		interaction_label.text = "Press E to talk to %s" % (npc_name if npc_name != "" else "NPC")
+	if _chest_under_crosshair() != Vector3i(-1, -1, -1):
+		interaction_label.text = "Press E to open chest"
 		interaction_label.visible = true
-	else:
-		interaction_label.visible = false
+		return
+	var npc := _nearest_npc()
+	if npc != null:
+		interaction_label.text = "Press E to talk to %s" % (npc.display_name if npc.display_name != "" else npc.npc_name)
+		interaction_label.visible = true
 
 
 # --- Agent 3: notifications / toasts ---------------------------------------
@@ -1563,7 +1556,7 @@ func _refresh_guide_list() -> void:
 		var can: bool = cs != null and bool(cs.can_craft(recipe))
 		btn.text = recipe.display_name
 		btn.modulate = Color(1.0, 0.95, 0.80) if can else Color(0.72, 0.76, 0.82)
-		btn.tooltip_text = "%s  ·  Station: %s" % ["Ready to craft" if can else "Missing materials", recipe.station if recipe.station != "none" else "hand"]
+		btn.tooltip_text = "%s  ·  Station: %s" % ["Ready to craft" if can else (cs.reason(recipe) if cs != null else "Unavailable"), recipe.station if recipe.station != "none" else "hand"]
 		btn.pressed.connect(func(): _select_guide_recipe(recipe))
 		guide_list.add_child(btn)
 	if shown == 0:
@@ -2113,6 +2106,16 @@ func _on_craft_pressed() -> void:
 ## slots beside the player's inventory, and a click moves the whole stack one
 ## way. Stacks that do not fit stay where they were, so nothing is ever lost.
 
+func _focusable_chest_slot(panel: Panel) -> void:
+	panel.focus_mode = Control.FOCUS_ALL
+	panel.focus_entered.connect(func(): panel.add_theme_stylebox_override("panel", _style(SLOT_BG, Color(1.0, 0.8, 0.34), 2, 2)))
+	panel.focus_exited.connect(func(): panel.add_theme_stylebox_override("panel", _style(SLOT_BG, SLOT_BORDER, 1, 2)))
+
+
+func _transfer_pressed(event: InputEvent) -> bool:
+	return event.is_action_pressed("ui_accept") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+
+
 func _build_chest_panel() -> void:
 	chest_panel = _panel(Rect2(140, 80, 660, 440), _style(PANEL_BG, PANEL_BORDER, 2, 4))
 	chest_panel.name = "ChestPanel"
@@ -2121,9 +2124,9 @@ func _build_chest_panel() -> void:
 	title.position = Vector2(12, 8)
 	title.size = Vector2(200, 18)
 	chest_panel.add_child(title)
-	var hint := _label("Click a stack to move it between the chest and your bag.", 9, TEXT_DIM)
+	var hint := _label("Click or press Enter to move a stack. Use the arrow keys to browse.", 12, TEXT_DIM)
 	hint.position = Vector2(12, 26)
-	hint.size = Vector2(400, 12)
+	hint.size = Vector2(610, 16)
 	chest_panel.add_child(hint)
 	for i in range(ContainerStore.SLOTS):
 		var col := i % 5
@@ -2133,6 +2136,7 @@ func _build_chest_panel() -> void:
 		p.size = Vector2(40, 40)
 		p.add_theme_stylebox_override("panel", _style(SLOT_BG, SLOT_BORDER, 1, 2))
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		_focusable_chest_slot(p)
 		p.gui_input.connect(func(ev): _on_chest_slot_input(i, ev))
 		chest_panel.add_child(p)
 		var picon := TextureRect.new()
@@ -2160,6 +2164,7 @@ func _build_chest_panel() -> void:
 		p.size = Vector2(40, 40)
 		p.add_theme_stylebox_override("panel", _style(SLOT_BG, SLOT_BORDER, 1, 2))
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		_focusable_chest_slot(p)
 		p.gui_input.connect(func(ev): _on_chest_inv_slot_input("main", i, ev))
 		chest_panel.add_child(p)
 		var picon := TextureRect.new()
@@ -2185,6 +2190,7 @@ func _build_chest_panel() -> void:
 		p.size = Vector2(36, 36)
 		p.add_theme_stylebox_override("panel", _style(SLOT_BG, SLOT_BORDER, 1, 2))
 		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		_focusable_chest_slot(p)
 		p.gui_input.connect(func(ev): _on_chest_inv_slot_input("hotbar", i, ev))
 		chest_panel.add_child(p)
 		var picon := TextureRect.new()
@@ -2200,9 +2206,9 @@ func _build_chest_panel() -> void:
 		pcnt.size = Vector2(33, 10)
 		p.add_child(pcnt)
 		chest_inv_slots.append({"panel": p, "count": pcnt, "icon": picon, "area": "hotbar", "index": i})
-	var footer := _label("E or ESC closes the chest.", 9, TEXT_DIM)
+	var footer := _label("E or Esc closes the chest.", 12, TEXT_DIM)
 	footer.position = Vector2(12, 415)
-	footer.size = Vector2(400, 12)
+	footer.size = Vector2(610, 16)
 	chest_panel.add_child(footer)
 
 
@@ -2228,6 +2234,8 @@ func open_chest(cell: Vector3i) -> void:
 	chest_visible = true
 	if chest_panel != null:
 		chest_panel.visible = true
+		chest_slots[0].panel.grab_focus()
+		interaction_label.visible = false
 	inventory_visible = false
 	crafting_visible = false
 	guide_visible = false
@@ -2284,7 +2292,7 @@ func _fill_slot_entry(entry: Dictionary, id: StringName, amount: int) -> void:
 
 
 func _on_chest_slot_input(index: int, ev: InputEvent) -> void:
-	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+	if not chest_visible or not _transfer_pressed(ev):
 		return
 	if player == null or player.get("containers") == null:
 		return
@@ -2294,16 +2302,16 @@ func _on_chest_slot_input(index: int, ev: InputEvent) -> void:
 	var amount := int(stack.get("amount", 0))
 	if id == &"" or amount <= 0:
 		return
-	var taken: Dictionary = store.take(chest_cell, index, amount)
-	var left := player.inventory.add_item(StringName(taken.get("id", &"")), int(taken.get("amount", 0)))
-	if left > 0:
-		store.deposit(chest_cell, StringName(taken.get("id", &"")), left)
+	# Keep overflow in its original slot, including item-specific data.
+	var left := player.inventory.add_item(id, amount, stack.get("metadata", {}))
+	if left < amount:
+		store.take(chest_cell, index, amount - left)
 	_refresh_chest_panel()
 	_refresh_inventory_panel()
 
 
 func _on_chest_inv_slot_input(area: String, index: int, ev: InputEvent) -> void:
-	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+	if not chest_visible or not _transfer_pressed(ev):
 		return
 	if player == null or player.get("containers") == null:
 		return
@@ -2402,6 +2410,12 @@ func _toggle_crafting() -> void:
 		_set_mouse_captured(false)
 	else:
 		_set_mouse_captured(true)
+
+## True while a panel or overlay owns the pointer. The player skips item use
+## and mining in that state, so clicks on the UI never build or break blocks.
+func is_pointer_overlay_open() -> bool:
+	return paused or death_overlay.visible or dialogue_open or chest_visible or inventory_visible or crafting_visible or guide_visible or shop_visible
+
 
 func _set_mouse_captured(captured: bool) -> void:
 	if captured:

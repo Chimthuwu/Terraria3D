@@ -45,7 +45,7 @@ func deposit(cell: Vector3i, id: StringName, amount: int, metadata: Dictionary =
 	for slot in stacks:
 		if remaining <= 0:
 			break
-		if StringName(slot["id"]) != id or int(slot["amount"]) >= limit:
+		if StringName(slot["id"]) != id or int(slot["amount"]) >= limit or slot.get("metadata", {}) != metadata:
 			continue
 		var moved: int = mini(limit - int(slot["amount"]), remaining)
 		slot["amount"] = int(slot["amount"]) + moved
@@ -99,12 +99,13 @@ func serialize() -> Dictionary:
 	var cells: Array = []
 	for cell: Vector3i in containers.keys():
 		var stack_array: Array = []
-		for slot in slots(cell):
+		for index in slots(cell).size():
+			var slot := slots(cell)[index]
 			var id := StringName(slot.get("id", &""))
 			var amount := int(slot.get("amount", 0))
 			if id == &"" or amount <= 0:
 				continue
-			stack_array.append({"id": String(id), "amount": amount})
+			stack_array.append({"index": index, "id": String(id), "amount": amount, "metadata": slot.get("metadata", {}).duplicate(true)})
 		if stack_array.is_empty():
 			continue
 		cells.append({"cell": [cell.x, cell.y, cell.z], "slots": stack_array})
@@ -132,5 +133,9 @@ func deserialize(data: Dictionary) -> bool:
 			var amount := int(saved_stack.get("amount", 0))
 			if id == &"" or amount <= 0:
 				continue
-			stacks[index] = {"id": id, "amount": amount, "metadata": {}}
+			# Earlier v4 saves stored a compact list with no explicit index.
+			var target := int(saved_stack.get("index", index))
+			var metadata: Variant = saved_stack.get("metadata", {})
+			if target >= 0 and target < stacks.size():
+				stacks[target] = {"id": id, "amount": amount, "metadata": metadata.duplicate(true) if metadata is Dictionary else {}}
 	return true

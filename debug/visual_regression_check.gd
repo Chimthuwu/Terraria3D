@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Regression audit for the look of three systems that were not meant to change:
-# the ArcaneCaster viewmodel, the crystal shard mesh, and HUD status messages.
+# the held item viewmodel, the crystal shard mesh, and HUD status messages.
 
 var main: Node
 var failures := 0
@@ -24,25 +24,22 @@ func _check(condition: bool, label: String, detail := "") -> void:
 func _run() -> void:
 	await process_frame
 	var player: VoxelPlayer = main.player
-	var viewmodel: ArcaneCasterViewmodel = player.get_node_or_null("Camera3D/Viewmodel") as ArcaneCasterViewmodel
-	_check(viewmodel != null, "ArcaneCaster viewmodel is mounted on the camera")
+	var viewmodel := player.get_node_or_null("Camera3D/Viewmodel") as HeldItemViewmodel
+	_check(viewmodel != null, "held item viewmodel mounted on camera")
 	if viewmodel != null:
-		var body := viewmodel.body_material.albedo_color
-		_check(body.r < 0.25 and body.g < 0.25 and body.b < 0.25, "gun body is still the dark blocky receiver", str(body))
-		_check(viewmodel.get_node_or_null("FrontPalm") != null, "support hand is still visible")
-		_check(viewmodel.get_node_or_null("FrontForearm") != null, "forearm is still visible")
-		_check(viewmodel.get_node_or_null("TopPlate") != null, "orange top plate is still present")
-		var stripe := viewmodel.indicator_material.albedo_color
-		_check(stripe.r > 0.7 and stripe.g > 0.25 and stripe.b < 0.35, "top plate reads orange/amber", str(stripe))
-		_check(viewmodel.get_node_or_null("MuzzleCoilA") != null, "orange muzzle rings are still present")
-		_check(viewmodel.get_child_count() > 30, "receiver remains chunky and detailed", "nodes=%d" % viewmodel.get_child_count())
+		_check(not viewmodel.visible, "third person hides first person hand")
+		player._toggle_camera_mode()
+		_check(viewmodel.visible and viewmodel.item_id == player.inventory.held_item(), "hand follows selected hotbar item")
+		var model := viewmodel.get_node_or_null("Model")
+		_check(model != null and model.get_child_count() > 0, "starter tool has geometry")
+		player._toggle_camera_mode()
 
 	# Crystal shard: build one column and inspect its silhouette.
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uv2 := PackedVector2Array()
-	ChunkMesher._append_crystal(vertices, normals, colors, uv2, Vector3.ZERO, Color(0.22, 0.82, 0.64), 1.0, 1, 0.7, 6)
+	ChunkMesher._append_crystal(vertices, normals, colors, uv2, PackedVector2Array(), Vector3.ZERO, Color(0.22, 0.82, 0.64), 1.0, 1, 0.7, 6, 0)
 	_check(vertices.size() >= 240, "crystal draws a tall shard plus base splinters", "vertices=%d" % vertices.size())
 	var lowest := INF
 	var highest := -INF
@@ -77,5 +74,5 @@ func _run() -> void:
 	if failures > 0:
 		quit(1)
 		return
-	print("VISUAL REGRESSION CHECK PASS: gun, crystals and HUD unchanged")
+	print("VISUAL REGRESSION CHECK PASS: held items, crystals and HUD")
 	quit(0)

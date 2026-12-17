@@ -1,29 +1,13 @@
 extends SceneTree
 
 # Standalone verification of the four biome palettes. It calls WorldGenerator
-# directly with a hand-built block-id table, so it needs no world scene, no
+# with the actual block palette, so it needs no world scene, no
 # chunk streaming and no worker threads.
 
 const SEED := 139732
 const CHUNK := 16
 
-const BLOCK_IDS := {
-	&"air": 0,
-	&"stone": 1,
-	&"ashen_soil": 2,
-	&"canyon_gravel": 3,
-	&"mycelium": 4,
-	&"dead_wood": 5,
-	&"pale_wood": 6,
-	&"lumen_crystal": 7,
-	&"iron_ore": 8,
-	&"torch": 9,
-	&"frost_snow": 10,
-	&"frost_ice": 11,
-	&"mire_mud": 12,
-	&"toxic_silt": 13,
-	&"rotted_ashen_soil": 14,
-}
+var block_ids := {}
 
 const BLOCK_RESOURCES := {
 	&"frost_snow": "res://data/blocks/frost_snow.tres",
@@ -34,9 +18,9 @@ const BLOCK_RESOURCES := {
 
 const SURFACE_MARKERS := {
 	BiomeManager.ASHEN: [&"ashen_soil", &"canyon_gravel", &"stone"],
-	BiomeManager.HUSH: [&"mycelium"],
+	BiomeManager.HUSH: [&"jungle_grass"],
 	BiomeManager.FROST: [&"frost_snow", &"frost_ice"],
-	BiomeManager.MIRE: [&"mire_mud", &"toxic_silt"],
+	BiomeManager.MIRE: [&"ashen_soil"],
 }
 
 var failures := 0
@@ -51,6 +35,9 @@ func _check(condition: bool, label: String, detail := "") -> void:
 
 
 func _initialize() -> void:
+	for path in VoxelWorld.BLOCK_RESOURCE_PATHS:
+		var block := load(path) as BlockLightDef
+		block_ids[block.block_id] = block_ids.size()
 	BiomeManager.configure(SEED)
 	_run()
 
@@ -76,12 +63,12 @@ func _run() -> void:
 			continue
 		var center_height: int = BiomeManager.get_height(chunk.x * CHUNK + 8, chunk.y * CHUNK + 8)
 		var chunk_y := clampi(center_height / CHUNK, 0, WorldLayers.CHUNKS_Y - 1)
-		var blocks := WorldGenerator.generate_chunk(Vector3i(chunk.x, chunk_y, chunk.y), SEED, BLOCK_IDS)
+		var blocks := WorldGenerator.generate_chunk(Vector3i(chunk.x, chunk_y, chunk.y), SEED, block_ids)
 		_check(blocks.size() == CHUNK * CHUNK * CHUNK, "chunk generates full volume", BiomeManager.biome_name(biome))
 
 		var marker_ids: Array[int] = []
 		for marker in SURFACE_MARKERS[biome]:
-			marker_ids.append(int(BLOCK_IDS[marker]))
+			marker_ids.append(int(block_ids[marker]))
 		var matching := 0
 		var checked_columns := 0
 		for local_z in range(CHUNK):
@@ -102,7 +89,7 @@ func _run() -> void:
 		var minimum := 0.5 if biome == BiomeManager.ASHEN or biome == BiomeManager.MIRE else 0.8
 		_check(ratio >= minimum, "surface palette matches biome", "%s: %d/%d (%.2f)" % [BiomeManager.biome_name(biome), matching, checked_columns, ratio])
 
-		var again := WorldGenerator.generate_chunk(Vector3i(chunk.x, chunk_y, chunk.y), SEED, BLOCK_IDS)
+		var again := WorldGenerator.generate_chunk(Vector3i(chunk.x, chunk_y, chunk.y), SEED, block_ids)
 		_check(blocks == again, "chunk generation is deterministic", BiomeManager.biome_name(biome))
 
 	if failures > 0:

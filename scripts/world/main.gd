@@ -25,6 +25,8 @@ var _hallow_checked := false
 var _guide: NpcBase = null
 var _merchant: NpcBase = null
 var _house_timer := 0.0
+var _homes: Dictionary = {}
+var _load_failed := false
 
 func _ready() -> void:
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -63,7 +65,7 @@ func _process(delta: float) -> void:
 	if world.is_generated and player.spawned:
 		if _guide == null:
 			_spawn_guide()
-		if _merchant == null and player.get("inventory") != null and player.inventory.count(&"coin") >= MERCHANT_COIN_THRESHOLD:
+		if _merchant == null and player.get("inventory") != null and (player.inventory.count(&"coin") >= MERCHANT_COIN_THRESHOLD or player.progression.has_flag(&"npc_resident_merchant")):
 			_spawn_merchant()
 		_update_environmental_clues(delta)
 		_update_housing(delta)
@@ -122,6 +124,7 @@ func _spawn_guide() -> void:
 	add_child(guide)
 	guide.global_position = Vector3(float(gx) + 0.5, float(gy) + 1.0, float(gz) + 0.5)
 	_guide = guide
+	_restore_home(guide)
 
 
 ## Once the player is carrying enough coin, a Merchant turns up wandering near
@@ -163,6 +166,7 @@ func _spawn_merchant() -> void:
 	add_child(merchant)
 	merchant.global_position = Vector3(float(gx) + 0.5, float(gy) + 1.0, float(gz) + 0.5)
 	_merchant = merchant
+	_restore_home(merchant)
 	hud.show_world_hint("A MERCHANT HAS ARRIVED NEARBY.", 4.0)
 
 
@@ -212,8 +216,17 @@ func _house_nearest_npc(report: Dictionary) -> void:
 	if not cells.is_empty():
 		var inside: Vector3i = cells[cells.size() / 2]
 		best.global_position = Vector3(inside) + Vector3(0.5, 0.1, 0.5)
+	_homes[best.npc_name] = [best.position.x, best.position.y, best.position.z]
 	hud.show_world_hint("%s HAS MOVED IN." % best.display_name.to_upper(), 4.0)
 	player.set_status("%s IS NOW A RESIDENT" % best.display_name.to_upper())
+
+
+func _restore_home(npc: NpcBase) -> void:
+	if npc == null or not player.npc_service.is_resident(npc):
+		return
+	var home: Variant = _homes.get(npc.npc_name)
+	if home is Array and home.size() == 3:
+		npc.position = Vector3(home[0], home[1], home[2])
 
 
 func _update_environmental_clues(delta: float) -> void:
@@ -303,9 +316,13 @@ func _survival_save_data() -> Dictionary:
 
 
 func save_game() -> void:
+	if _load_failed or _auto_continue:
+		hud.show_world_hint("SAVE BLOCKED: LOAD THE WORLD FIRST", 3.0)
+		return
 	if not world.is_generated or not player.spawned:
 		return
 	var extra := {
+		"npc_homes": _homes,
 		"day_night_elapsed": cycle.elapsed_seconds,
 		"night_levels": night.to_save_array()
 	}
@@ -317,7 +334,8 @@ func save_game() -> void:
 			felled_data[str(cell)] = true
 		extra["felled_sites"] = felled_data
 	extra.merge(_survival_save_data(), true)
-	SaveSystem.save_world(world, edit_journal, player.position, extra)
+	if not SaveSystem.save_world(world, edit_journal, player.position, extra):
+		hud.show_world_hint("SAVE FAILED - CHECK STORAGE AND RETRY", 4.0)
 
 
 func load_game() -> void:
@@ -326,12 +344,13 @@ func load_game() -> void:
 	var had_directory := DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("user://worlds/%d" % world.world_seed))
 	var save_data := SaveSystem.load_world(world.world_seed, world)
 	if save_data.is_empty() or not world.restore_save(save_data):
+		_load_failed = had_directory
 		if had_directory:
-			# Approved migration policy: old formats are discarded, not converted.
 			var caster := player.get_node_or_null("ArcaneCaster") as ArcaneCaster
 			if caster != null:
-				caster.show_context_hint(SaveSystem.FORMAT_CHANGED_MESSAGE, 3.0)
+				caster.show_context_hint("LOAD FAILED - ORIGINAL SAVE PROTECTED", 3.0)
 		return
+	_load_failed = false
 	# restore_save wiped the world's modified_chunks; re-seed the live journal
 	# from the loaded edits so subsequent saves keep old edits.
 	edit_journal.seed_from_edits(save_data.get("edited_cells", {}))
@@ -340,24 +359,18 @@ func load_game() -> void:
 	var m4_data: Dictionary = metadata.get("m4", {})
 	if saved_position.size() == 3:
 		player.position = Vector3(saved_position[0], saved_position[1], saved_position[2])
+		player.velocity = Vector3.ZERO
+		player._fall_start_y = player.position.y
+		player._reset_mining()
 	cycle.restore_time(float(m4_data.get("day_night_elapsed", 0.0)))
 	night.restore_from_array(m4_data.get("night_levels", []))
 	_restore_survival_state(metadata, m4_data)
-	# Restore felled tree sites so they stay gone after save/load
-	var vegetation: WorldVegetation = world.vegetation
-	if vegetation != null and m4_data.has("felled_sites"):
-		var felled_data: Dictionary = m4_data["felled_sites"]
-		for cell_str: String in felled_data.keys():
-			# Parse "Vector3i(x, y, z)" string back to Vector3i
-			var parts := cell_str.trim_prefix("Vector3i(").trim_suffix(")").split(", ")
-			if parts.size() == 3:
-				var cell := Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))
-				vegetation.felled_sites[cell] = true
 	# Agent 2: restore the real gameplay state from the same nested key.
 	if m4_data.has("gameplay"):
 		player.deserialize_gameplay_state(m4_data["gameplay"])
-	# A loaded save may already have defeated the Warden; Hallow applies to newly
-	# streamed terrain from that point on.
+	_homes = m4_data.get("npc_homes", {}) if m4_data.get("npc_homes", {}) is Dictionary else {}
+	_restore_home(_guide)
+	_restore_home(_merchant)
 	_refresh_hallow()
 
 
@@ -398,7 +411,7 @@ func _debug_text() -> String:
 	return "TERRARIA 3D M4 | FPS %d | Draw %d | HP %d | %s | %s | LIGHT %d | NIGHT %.2f\nChunks %d loaded, %d generated, %d meshed, %d lit | blocks %d\nNight chunk %s | enemies %d | static lights %d | WASD move | 1–0 or WHEEL hotbar | K save | J load | F3 HUD | F flashlight %s | F6 nightlings | F7 lamp eater | F8 local night" % [Engine.get_frames_per_second(), draw_calls, roundi(player.health), cycle.phase_name.to_upper(), biome_name, light_level, night_level, loaded, generated, meshed, world.initialized_light_chunks, block_total, str(chunk_coords), get_tree().get_nodes_in_group("enemies").size(), world.static_light_sources.size(), "ON" if world.flashlight_enabled else "OFF"]
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not get_tree().paused:
 		pause_due_to_focus = true
 		get_tree().paused = true
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and pause_due_to_focus:

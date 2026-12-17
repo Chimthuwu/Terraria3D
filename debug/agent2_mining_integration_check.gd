@@ -82,7 +82,7 @@ func _run() -> void:
 		var case: Array = ore_cases[case_index]
 		var block_name: StringName = case[0]
 		var required: int = case[1]
-		var cell := Vector3i(column.x, 4 + case_index, column.z)
+		var cell := Vector3i(column.x, world.spawn_height() + 1 + case_index, column.z)
 		var block_id := int(world.block_ids[block_name])
 		world.set_block(cell, block_id)
 		var def := MiningSystem.definition(world, cell)
@@ -122,7 +122,7 @@ func _run() -> void:
 	_check(player.inventory.count(ground_drop) > count_before_mining, "mined block increases the correct inventory stack")
 
 	# Feedback state while targeting an untouchable block.
-	var gold_cell := Vector3i(column.x, 5, column.z)  # mined above; restore as gold
+	var gold_cell := Vector3i(column.x, world.spawn_height() + 2, column.z)  # mined above; restore as gold
 	world.set_block(gold_cell, int(world.block_ids[&"gold_ore"]))
 	_select(player, &"wooden_pickaxe")
 	player.position = Vector3(gold_cell.x + 0.5, gold_cell.y + 1.0, gold_cell.z + 0.5)
@@ -160,6 +160,11 @@ func _run() -> void:
 	world.set_block(ground, int(world.block_ids[&"stone"]))
 	player.inventory.clear()
 	main.load_game()
+	frames = 0
+	while not world.is_generated and frames < 2400:
+		await process_frame
+		frames += 1
+	_check(world.is_generated and world.is_chunk_loaded_at(ground), "edited chunk resident after reload")
 	_check(world.get_block_id(ground) == world.air_id, "mined world change persists across save/load")
 	_check(player.inventory.serialize()["hotbar"][0]["id"] == saved_inv["hotbar"][0]["id"], "inventory restores after save/load")
 	_check(mined_cell_air, "mined cell was air before the reload probe")

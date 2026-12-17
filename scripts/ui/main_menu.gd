@@ -12,6 +12,7 @@ var _status_label: Label
 var _panel_container: Control
 var _current_panel: Control = null
 
+var _starting := false
 var _selected_seed: int = 139732
 
 func _ready() -> void:
@@ -111,7 +112,7 @@ func _refresh_world_list() -> void:
 	dir.list_dir_begin()
 	var name := dir.get_next()
 	while name != "":
-		if dir.current_is_dir():
+		if dir.current_is_dir() and name.is_valid_int():
 			var seed := int(name)
 			var info := _world_info(seed)
 			_world_list.add_item("%d  —  %s" % [seed, info])
@@ -134,8 +135,11 @@ func _on_world_selected(index: int) -> void:
 	var text := _world_list.get_item_text(index)
 	_selected_seed = int(text.split("  ")[0])
 	_status_label.text = "Selected world %d" % _selected_seed
+	_root_vbox.get_node("ConfirmWorld").disabled = false
 
 func _start_world(seed: int, fresh: bool) -> void:
+	if _starting:
+		return
 	# NOTE: Main.world is an @onready variable. It is null until the scene is in
 	# the tree, so resolve VoxelWorld by node path BEFORE add_child instead.
 	var packed := load(WORLD_SCENE) as PackedScene
@@ -157,6 +161,13 @@ func _start_world(seed: int, fresh: bool) -> void:
 	else:
 		SettingsStore.set_value("game", "continue_on_boot", true)
 	SettingsStore.set_value("game", "last_world_seed", seed)
+	_starting = true
+	# The flyover streams seed 139732. Its workers read the same static
+	# noise fields that Main will reseed in _ready. Exit the preview tree
+	# synchronously so all of its workers join before attaching Main.
+	var preview := get_node("FlyoverContainer")
+	remove_child(preview)
+	preview.queue_free()
 	get_tree().root.add_child(instance)
 	get_tree().current_scene = instance
 	queue_free()
@@ -168,16 +179,22 @@ func _set_menu_error(message: String) -> void:
 	push_error("MainMenu: %s" % message)
 
 func _on_play() -> void:
-	_start_world(139732, true)
+	_start_world(139732, not _world_exists(139732))
 
 func _on_continue() -> void:
 	var seed := int(SettingsStore.get_value("game", "last_world_seed", 139732))
-	_start_world(seed, false)
+	_start_world(seed, not _world_exists(seed))
+
+func _world_exists(seed: int) -> bool:
+	return DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("user://worlds/%d" % seed))
+
 
 func _on_new_world() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var seed := rng.randi_range(100000, 999999)
+	while _world_exists(seed):
+		seed = rng.randi_range(100000, 999999)
 	_start_world(seed, true)
 
 func _on_world_selection() -> void:
@@ -187,15 +204,18 @@ func _on_world_selection() -> void:
 	_status_label.text = "Select a world, then press ENTER WORLD" if _world_list.visible else ""
 	if _world_list.visible:
 		# Add a confirm button
-		if not has_node("ConfirmWorld"):
+		if not _root_vbox.has_node("ConfirmWorld"):
 			var btn := Button.new()
 			btn.name = "ConfirmWorld"
 			btn.text = "ENTER SELECTED WORLD"
+			btn.disabled = _world_list.get_selected_items().is_empty()
 			btn.custom_minimum_size = Vector2(260, 30)
 			btn.pressed.connect(func():
 				_start_world(_selected_seed, false)
 			)
 			_root_vbox.add_child(btn)
+	if _root_vbox.has_node("ConfirmWorld"):
+		_root_vbox.get_node("ConfirmWorld").visible = _world_list.visible
 
 func _on_settings() -> void:
 	_open_panel(_build_settings_panel())

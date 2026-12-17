@@ -13,8 +13,8 @@ class_name MenuFlyover
 
 const WorldScript := preload("res://scripts/world/world.gd")
 
-const ORBIT_RADIUS := 44.0
-const ORBIT_HEIGHT := 22.0
+const ORBIT_RADIUS := 15.0
+const ORBIT_HEIGHT := 6.0
 const ORBIT_ANGULAR_SPEED := 0.035
 
 var _rig: Node3D
@@ -52,12 +52,15 @@ func _ready() -> void:
 	_world.name = "VoxelWorld"
 	_world.world_seed = 139732
 	add_child(_world)
+	_world.hide()
 
 
 func _process(delta: float) -> void:
+	if _world.is_generated and not _world.visible:
+		_world.show()
 	_time += delta
 	var angle := _time * ORBIT_ANGULAR_SPEED
-	var height := ORBIT_HEIGHT + sin(_time * 0.12) * 5.0
+	var height := ORBIT_HEIGHT + sin(_time * 0.12) * 1.5
 	_rig.position = _center + Vector3(cos(angle) * ORBIT_RADIUS, height, sin(angle) * ORBIT_RADIUS)
 	_camera.look_at(_center, Vector3.UP)
 	# With no DayNightCycle in this standalone scene nothing ever calls these, so

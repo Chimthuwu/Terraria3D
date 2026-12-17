@@ -10,7 +10,19 @@ func _initialize() -> void:
 		print("CAPTURE FAIL: canonical main_menu.tscn did not load")
 		quit(1)
 		return
-	root.add_child(packed.instantiate())
+	var menu := packed.instantiate()
+	root.add_child(menu)
+	await process_frame
+	var world: VoxelWorld = menu.find_child("VoxelWorld", true, false)
+	var deadline := Time.get_ticks_msec() + 60000
+	if world == null:
+		quit(1)
+		return
+	while not world.is_generated and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if not world.is_generated:
+		quit(1)
+		return
 	for _frame in range(90):
 		await process_frame
 	await RenderingServer.frame_post_draw

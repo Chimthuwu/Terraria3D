@@ -14,7 +14,7 @@ func _find_button(menu: Control, label: String) -> Button:
 
 
 func _initialize() -> void:
-	for label in ["SETTINGS", "CONTROLS", "CREDITS", "WORLD SELECTION", "PLAY", "CONTINUE", "NEW WORLD"]:
+	for label in ["SETTINGS", "CONTROLS", "CREDITS", "WORLD SELECTION", "PLAY", "CONTINUE", "NEW WORLD", "NEW WORLD", "NEW WORLD"]:
 		await _test(label)
 	var ok: String = "PASS" if failures == 0 else "FAIL (%d)" % failures
 	print("MENU CLICK CHECK %s" % ok)
@@ -24,6 +24,7 @@ func _initialize() -> void:
 func _test(label: String) -> void:
 	var menu: Control = load("res://scenes/ui/main_menu.tscn").instantiate()
 	root.add_child(menu)
+	current_scene = menu
 	await process_frame
 	await process_frame
 	var btn := _find_button(menu, label)
@@ -38,16 +39,23 @@ func _test(label: String) -> void:
 		for node in root.get_children():
 			if node.has_method("save_game"):
 				worlds.append(str(node.name))
-		var started := not worlds.is_empty()
+		var started := worlds.size() == 1 and is_instance_valid(current_scene) and current_scene.has_method("save_game") and not is_instance_valid(menu)
 		var menu_alive := is_instance_valid(menu)
 		var panel_ok := menu_alive and menu.get("_current_panel") != null
 		var list_ok := menu_alive and bool(menu.get("_world_list").visible)
+		if label == "WORLD SELECTION":
+			btn.pressed.emit()
+			list_ok = list_ok and not menu.get("_root_vbox").get_node("ConfirmWorld").visible
+			btn.pressed.emit()
+			list_ok = list_ok and menu.find_children("ConfirmWorld*", "Button", true, false).size() == 1
 		var result := started if label in ["PLAY", "CONTINUE", "NEW WORLD"] else (panel_ok if label in ["SETTINGS", "CONTROLS", "CREDITS"] else list_ok)
 		print("MENU CLICK %-16s -> handled=%s worlds=%s" % [label, str(result), str(worlds)])
 		if not result:
 			failures += 1
 	for node in root.get_children():
 		if node.has_method("save_game"):
-			node.free()
+			current_scene = null
+			node.queue_free()
 	if is_instance_valid(menu):
-		menu.free()
+		menu.queue_free()
+	await process_frame

@@ -180,17 +180,18 @@ func _start_build() -> void:
 	var world_seed := _queued_seed
 	var center := _queued_center
 	var radius := _queued_radius
-	_task_id = WorkerThreadPool.add_task(Callable(self, "_build_region_task").bind(request, world_seed, center, radius))
+	_task_id = WorkerThreadPool.add_task(Callable(self, "_build_region_task").bind(request, world_seed, center, radius, felled_sites.duplicate()))
 
 
-func _build_region_task(request: int, world_seed: int, center: Vector2i, radius: int) -> void:
+func _build_region_task(request: int, world_seed: int, center: Vector2i, radius: int, removed: Dictionary) -> void:
 	var sites := WorldGenerator.collect_tree_sites_region(world_seed, center.x - radius, center.y - radius, center.x + radius, center.y + radius)
 	var small_radius := mini(radius, 72)
 	var result := {
 		"id": request,
 		"center": center,
 		"radius": radius,
-		"tree_layout": _compute_tree_layout(sites),
+		"tree_layout": _compute_tree_layout(sites, removed),
+		"removed_count": removed.size(),
 		"props": _compute_biome_props(world_seed, center, small_radius),
 		"biome_trees": _compute_biome_trees(world_seed, center, small_radius),
 		"cover": _compute_region_cover(world_seed, center, small_radius),
@@ -219,6 +220,10 @@ func _poll_region_build() -> void:
 	_result = {}
 	_mutex.unlock()
 	if not result.is_empty() and int(result["id"]) == _request_id:
+		# A tree can fall while the snapshot is being processed.
+		if result.removed_count != felled_sites.size():
+			_start_build()
+			return
 		_apply_region(result)
 	var built_center: Vector2i = result.get("center", Vector2i(1 << 30, 1 << 30))
 	var built_radius: int = result.get("radius", 0)
@@ -231,11 +236,11 @@ func _poll_region_build() -> void:
 ## Pure computation: which tree goes where, and the per-slot bookkeeping
 ## `damage_tree`/`fell_tree`/`raycast_tree` need. Safe to run off the main
 ## thread since it only reads `felled_sites` and builds plain data.
-func _compute_tree_layout(sites: Array) -> Dictionary:
-	if not felled_sites.is_empty():
+func _compute_tree_layout(sites: Array, removed: Dictionary) -> Dictionary:
+	if not removed.is_empty():
 		var live: Array = []
 		for site in sites:
-			if felled_sites.has(Vector3i(int(site["x"]), int(site["y"]), int(site["z"]))):
+			if removed.has(Vector3i(int(site["x"]), int(site["y"]), int(site["z"]))):
 				continue
 			live.append(site)
 		sites = live
@@ -406,9 +411,25 @@ func hide_tree_at(stump_cell: Vector3i) -> void:
 
 
 func _exit_tree() -> void:
+	wait_for_pending()
+
+
+func restore_felled_sites(data: Dictionary) -> void:
+	wait_for_pending()
+	region_seed = -1
+	felled_sites.clear()
+	for key: String in data:
+		# str(Vector3i) writes "(x, y, z)". Accept the long form as well.
+		var parts := key.trim_prefix("Vector3i").trim_prefix("(").trim_suffix(")").split(", ")
+		if parts.size() == 3 and parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int():
+			felled_sites[Vector3i(int(parts[0]), int(parts[1]), int(parts[2]))] = true
+
+
+func wait_for_pending() -> void:
 	if _task_id != -1:
 		WorkerThreadPool.wait_for_task_completion(_task_id)
 		_task_id = -1
+		_result.clear()
 
 
 func _advance_damage(delta: float) -> void:

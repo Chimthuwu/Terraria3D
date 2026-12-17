@@ -264,7 +264,11 @@ func unequip(slot: String) -> Dictionary:
 		return {}
 	var stack: Dictionary = equipment[slot].duplicate(true)
 	equipment[slot] = _empty_slot()
-	add_item(StringName(stack["id"]), int(stack["amount"]), stack.get("metadata", {}))
+	var left := add_item(StringName(stack["id"]), int(stack["amount"]), stack.get("metadata", {}))
+	if left > 0:
+		stack["amount"] = left
+		equipment[slot] = stack
+		return {}
 	equipment_changed.emit(slot, &"")
 	changed.emit()
 	return stack

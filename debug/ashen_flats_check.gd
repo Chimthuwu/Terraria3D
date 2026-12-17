@@ -2,7 +2,7 @@ extends SceneTree
 
 # Headless audit of the Forest redesign against the streaming engine:
 # canyon depth/coverage, gravel floors, rock cliffs, landmark spires, sparse
-# vegetation and the locked Ashen spawn basin.
+# vegetation and the locked Forest spawn basin.
 
 const SAMPLE := 128
 
@@ -29,7 +29,7 @@ func _run() -> void:
 		await process_frame
 	var world: VoxelWorld = main.world
 	var canyon_columns := 0
-	var ashen_canyon := 0
+	var forest := 0
 	var deep_columns := 0
 	var cliff_columns := 0
 	var height_total := 0
@@ -38,29 +38,45 @@ func _run() -> void:
 		for x in range(SAMPLE):
 			var here: int = world.get_surface_height(x, z)
 			height_total += here
-			if world.get_biome_at(Vector3i(x, 0, z)) == BiomeManager.ASHEN:
-				ashen_columns += 1
+			if BiomeManager.dominant_biome(x, z) == BiomeManager.MIRE:
+				forest += 1
 			if world.is_canyon_floor(x, z):
 				canyon_columns += 1
-				if here <= 16:
+			# Fixed-seed Ashen river reach, outside the protected spawn forest.
+			var far_z := z + 3044
+			here = world.get_surface_height(x, far_z)
+			if BiomeManager.dominant_biome(x, far_z) == BiomeManager.ASHEN:
+				ashen_columns += 1
+			if world.is_canyon_floor(x, far_z):
+				if here <= BiomeManager.SURFACE_LIFT + 16:
 					deep_columns += 1
-			var slope := absi(here - world.get_surface_height(x + 1, z))
-			slope = maxi(slope, absi(here - world.get_surface_height(x, z + 1)))
+			var slope := absi(here - world.get_surface_height(x + 1, far_z))
+			slope = maxi(slope, absi(here - world.get_surface_height(x, far_z + 1)))
 			if slope >= 3:
 				cliff_columns += 1
 
 	var gravel_id: int = world.block_ids[&"canyon_gravel"]
 	var stone_id: int = world.block_ids[&"stone"]
 	var gravel_blocks := 0
-	var stone_blocks := 0
-	for key in world.chunk_records.keys():
-		var record: Dictionary = world.chunk_records[key]
-		for block_id in record["blocks"]:
-			if int(block_id) == gravel_id:
-				gravel_blocks += 1
-			elif int(block_id) == stone_id:
-				stone_blocks += 1
-
+	var gravel_floor := 0
+	var tallest_crystal := 0
+	# Sample generated blocks at the river itself. The resident window
+	# around spawn has Forest soil even where the river mask crosses it.
+	for cz in range(190, 199):
+		for cx in range(0, 8):
+			for cy in range(11, 14):
+				var coords := Vector3i(cx, cy, cz)
+				var blocks := WorldGenerator.generate_chunk(coords, world.world_seed, world.block_ids)
+				gravel_blocks += blocks.count(gravel_id)
+				for z in range(16):
+					for x in range(16):
+						var height := world.get_surface_height(cx * 16 + x, cz * 16 + z) - cy * 16
+						if height >= 0 and height < 16 and blocks[x + height * 16 + z * 256] == gravel_id:
+							gravel_floor += 1
+						for y in range(maxi(0, height + 5), 16):
+							if blocks[x + y * 16 + z * 256] == world.block_ids[&"lumen_crystal"]:
+								tallest_crystal = maxi(tallest_crystal, y - height)
+	_check(tallest_crystal >= 5, "Ashen crystal cluster rises above ground", "height=%d" % tallest_crystal)
 	var vegetation: WorldVegetation = world.vegetation
 	var spawn_height: int = world.get_surface_height(WorldGenerator.SPAWN_X, WorldGenerator.SPAWN_Z)
 	var spawn_flat := true
@@ -70,15 +86,19 @@ func _run() -> void:
 				if world.get_surface_height(x, z) != spawn_height:
 					spawn_flat = false
 
-	print("ASHEN METRICS: ashen_columns=%d canyon_columns=%d deep_columns=%d cliffs=%d gravel_blocks=%d stone_blocks=%d trees=%d tufts=%d mean_height=%.1f" % [ashen_columns, canyon_columns, deep_columns, cliff_columns, gravel_blocks, stone_blocks, vegetation.tree_count, vegetation.grass_count, float(height_total) / float(SAMPLE * SAMPLE)])
+	print("ASHEN METRICS: ashen_columns=%d canyon_columns=%d deep_columns=%d cliffs=%d gravel_blocks=%d trees=%d tufts=%d mean_height=%.1f" % [ashen_columns, canyon_columns, deep_columns, cliff_columns, gravel_blocks,  vegetation.tree_count, vegetation.grass_count, float(height_total) / float(SAMPLE * SAMPLE)])
 
 	_check(vegetation.get_node_or_null("Reeds") == null, "tall reed MultiMesh is gone")
 	_check(vegetation.get_node_or_null("AshGrass") != null, "sparse ash tuft layer still exists")
-	_check(vegetation.tree_count <= 80, "dead trees are landmarks rather than clutter", "trees=%d" % vegetation.tree_count)
+	var dead := 0
+	for site in WorldGenerator.collect_tree_sites_region(world.world_seed, 0, 3044, 127, 3171):
+		if BiomeManager.dominant_biome(site.x, site.z) == BiomeManager.ASHEN:
+			dead += 1
+	_check(ashen_columns > 1000 and dead > 0 and dead <= 80, "sparse Ashen trees", "trees=%d" % dead)
 	_check(vegetation.grass_count <= 700, "ground cover is sparse", "tufts=%d" % vegetation.grass_count)
-	_check(ashen_columns == SAMPLE * SAMPLE, "spawn region is locked to Forest", "columns=%d" % ashen_columns)
+	_check(forest == SAMPLE * SAMPLE, "spawn region is locked to Forest", "columns=%d" % forest)
 	_check(canyon_columns >= 800, "Forest has broad canyon floors", "columns=%d" % canyon_columns)
-	_check(deep_columns >= 400, "canyons cut deeply into the flats", "depth<=16 columns=%d" % deep_columns)
+	_check(deep_columns >= 400, "canyons cut deeply into the flats", "relative height<=16 columns=%d" % deep_columns)
 	_check(cliff_columns >= 90, "rocky cliff walls exist", "slope>=3 columns=%d" % cliff_columns)
 	_check(gravel_blocks >= 700, "canyon floors expose gravel", "blocks=%d" % gravel_blocks)
 	_check(spawn_flat, "spawn basin is still flat", "height=%d" % spawn_height)
@@ -125,15 +145,11 @@ func _run() -> void:
 			reachable[next_index] = 1
 			queue.append(next_index)
 
-	var gravel_floor := 0
-	for z in range(1, SAMPLE - 1, 2):
-		for x in range(1, SAMPLE - 1, 2):
-			var top: int = world.get_surface_height(x, z)
-			if world.get_block_id(Vector3i(x, top, z)) == gravel_id:
-				gravel_floor += 1
-	_check(gravel_floor >= 150, "gravel is exposed across the canyon floors", "surface_cells=%d" % gravel_floor)
+	_check(gravel_floor >= 600, "gravel is exposed across the canyon floors", "surface_cells=%d" % gravel_floor)
 	_check(reachable_canyon >= 200, "canyon floors are reachable on foot from spawn", "reachable_floor_columns=%d of %d" % [reachable_canyon, canyon_columns])
 
+	main.queue_free()
+	await create_timer(0.2).timeout
 	if failures > 0:
 		quit(1)
 		return

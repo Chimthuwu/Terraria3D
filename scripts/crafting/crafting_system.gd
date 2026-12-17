@@ -35,26 +35,45 @@ func has_ingredients(recipe: CraftingRecipe) -> bool:
 
 
 func can_craft(recipe: CraftingRecipe) -> bool:
-	return has_ingredients(recipe) and station_available(recipe.station)
+	return reason(recipe) == "READY"
 
 
-## Returns true only when the whole recipe was applied.
-func craft(recipe: CraftingRecipe) -> bool:
-	if not can_craft(recipe):
+# Check all outputs after consumption. A full bag may still have room when
+# the last ingredient in a slot is used up. Use the same stacking rules as
+# the actual transaction, without emitting changes on the player's inventory.
+func _outputs_fit(recipe: CraftingRecipe) -> bool:
+	if recipe.outputs.is_empty():
 		return false
-	for id in recipe.ingredients.keys():
-		if not inventory.consume(StringName(id), int(recipe.ingredients[id])):
+	var needed := 0
+	for id in recipe.outputs:
+		var amount := int(recipe.outputs[id])
+		if amount <= 0 or not ItemDatabase.has(StringName(id)):
 			return false
-	var outputs: Dictionary = recipe.outputs
-	if outputs.is_empty():
-		var single := recipe.output_id()
-		if single != &"":
-			outputs = {single: recipe.yield_count}
-	for id in outputs.keys():
-		var left := inventory.add_item(StringName(id), int(outputs[id]))
-		if left > 0:
-			push_warning("CRAFT: output overflow for %s (%d lost)" % [String(id), left])
+		needed += ceili(float(amount) / inventory.stack_limit(StringName(id)))
+	for area in [inventory.hotbar, inventory.main]:
+		for slot in area:
+			if inventory.is_empty(slot):
+				needed -= 1
+				if needed == 0:
+					return true
+	var trial := InventoryModel.new()
+	trial.hotbar = inventory.hotbar.duplicate(true)
+	trial.main = inventory.main.duplicate(true)
+	return _apply(trial, recipe)
+
+
+func _apply(target: InventoryModel, recipe: CraftingRecipe) -> bool:
+	for id in recipe.ingredients:
+		if not target.consume(StringName(id), int(recipe.ingredients[id])):
+			return false
+	for id in recipe.outputs:
+		if target.add_item(StringName(id), int(recipe.outputs[id])) != 0:
+			return false
 	return true
+
+
+func craft(recipe: CraftingRecipe) -> bool:
+	return can_craft(recipe) and _apply(inventory, recipe)
 
 
 func available() -> Array[CraftingRecipe]:
@@ -78,4 +97,8 @@ func reason(recipe: CraftingRecipe) -> String:
 		return "MISSING INGREDIENTS"
 	if not station_available(recipe.station):
 		return "STATION REQUIRED: %s" % recipe.station.to_upper()
+	if recipe.outputs.is_empty():
+		return "NO OUTPUT"
+	if not _outputs_fit(recipe):
+		return "INVENTORY FULL"
 	return "READY"

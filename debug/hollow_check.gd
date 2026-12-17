@@ -14,6 +14,10 @@ var failures := 0
 func _initialize() -> void:
 	main = load("res://scenes/world/main.tscn").instantiate()
 	root.add_child(main)
+	var keep_running := func():
+		if is_instance_valid(main) and main.pause_due_to_focus and paused:
+			paused = false
+	process_frame.connect(keep_running)
 	_run.call_deferred()
 
 
@@ -57,7 +61,9 @@ func _run() -> void:
 		spawned.queue_free()
 	await _wait_process(2)
 
-	_check_jungle()
+	player.set_process(false)
+	player.set_physics_process(false)
+	player._toggle_camera_mode()
 	var lane := _pick_lane()
 	if lane.is_empty():
 		push_error("HOLLOW CHECK FAIL: no flat test lane found")
@@ -71,60 +77,51 @@ func _run() -> void:
 	await _check_enemy_physics(lane)
 	await _wait_process(2)
 
+	await _check_jungle()
+	main.queue_free()
+	await create_timer(0.2).timeout
 	print("HOLLOW CHECK SUMMARY: failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
 
 
 func _check_jungle() -> void:
-	var hush_columns := 0
-	for value in world.biome_map:
-		if value == 1:
-			hush_columns += 1
-	_check(hush_columns > 100, "Jungle biome columns=%d" % hush_columns)
-
-	var pale_id := int(world.block_ids.get(&"pale_wood", -1))
-	var soil_id := int(world.block_ids.get(&"hush_soil", -1))
-	_check(pale_id >= 0 and soil_id >= 0, "pale_wood and hush_soil block definitions registered")
-	var pale_blocks := 0
-	var soil_blocks := 0
-	for block_id in world.blocks:
-		if block_id == pale_id:
-			pale_blocks += 1
-		elif block_id == soil_id:
-			soil_blocks += 1
-	_check(pale_blocks > 400, "Jungle pale wood blocks=%d" % pale_blocks)
-	_check(soil_blocks > 1000, "Jungle dark soil blocks=%d" % soil_blocks)
-
-	var hush_sites := 0
-	for site in world.tree_sites:
-		if world.biome_map[int(site["x"]) + int(site["z"]) * world.WORLD_X] == 1:
-			hush_sites += 1
-	_check(hush_sites == 0, "no brown MultiMesh tree sites inside Jungle (found %d)" % hush_sites)
-
-	var hush_x := -1
-	var hush_z := -1
-	for z in range(3, 40):
-		for x in range(3, 44):
-			if world.biome_map[x + z * world.WORLD_X] != 1:
-				continue
-			var ground: int = world.heights[x + z * world.WORLD_X]
-			if world.get_block_id(Vector3i(x, ground, z)) != soil_id:
-				continue
-			if world.get_block_id(Vector3i(x, ground + 1, z)) != world.air_id:
-				continue
-			hush_x = x
-			hush_z = z
+	var spawn := Vector3i(64, world.get_surface_height(64, 64), 64)
+	var origin := world._chunk_of(spawn) * 16
+	var open := world._make_mesh_snapshot(world._chunk_of(spawn))
+	var exposure := world._build_sky_snapshot(origin, open.blocks)
+	var offset := spawn - origin + Vector3i.ONE
+	_check(exposure[offset.x + offset.y * 18 + offset.z * 324] == 3, "Forest has diffuse sky")
+	var center := Vector2i.ZERO
+	for z in range(-640, 641, 16):
+		for x in range(-640, 641, 16):
+			if BiomeManager.get_weights(x + 8, z + 8)[BiomeManager.HUSH] > 0.85:
+				center = Vector2i(x + 8, z + 8)
+				break
+		if center != Vector2i.ZERO:
 			break
-		if hush_x >= 0:
-			break
-	_check(hush_x >= 0, "Jungle surface column uses hush_soil under open air")
-	if hush_x < 0:
-		return
-	var ground: int = world.get_surface_height(hush_x, hush_z)
-	var chunk_index: int = world._chunk_index(Vector3i(hush_x / 16, ground / 16, hush_z / 16))
-	var snapshot: Dictionary = world._make_mesh_snapshot(chunk_index)
-	var sky: PackedByteArray = snapshot["sky"]
-	var local := Vector3i(hush_x % 16, ground % 16, hush_z % 16)
+	_check(center != Vector2i.ZERO, "found Jungle interior")
+	var ground := world.get_surface_height(center.x, center.y)
+	var cell := Vector3i(center.x, ground, center.y)
+	player.position = Vector3(cell) + Vector3.UP * 2
+	player._update_camera(1.0)
+	var coords := world._chunk_of(cell)
+	var deadline := Time.get_ticks_msec() + 30000
+	while not world.is_chunk_ready(coords) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_check(world.is_chunk_ready(coords), "streamed Jungle at %s" % cell)
+	var grass := 0
+	var soil := 0
+	for record: Dictionary in world.chunk_records.values():
+		grass += record.blocks.count(world.block_ids[&"jungle_grass"])
+		soil += record.blocks.count(world.block_ids[&"jungle_mudstone"])
+	_check(grass > 100 and soil > 1000, "Jungle grass=%d mudstone=%d" % [grass, soil])
+	var trees := WorldGenerator.collect_hush_sites_region(world.world_seed, center.x - 32, center.y - 32, center.x + 32, center.y + 32)
+	_check(not trees.is_empty(), "Jungle canopy sites=%d" % trees.size())
+	for site in WorldGenerator.collect_tree_sites_region(world.world_seed, center.x - 32, center.y - 32, center.x + 32, center.y + 32):
+		_check(BiomeManager.dominant_biome(site.x, site.z) != BiomeManager.HUSH, "brown trees outside Jungle")
+	var snapshot := world._make_mesh_snapshot(coords)
+	var sky := world._build_sky_snapshot(coords * 16, snapshot.blocks)
+	var local := cell - coords * 16
 	var index := (local.x + 1) + (local.y + 1) * 18 + (local.z + 1) * 18 * 18
 	_check(int(sky[index]) == 2, "Jungle surface snapshot is canopy-shaded (value=%d)" % int(sky[index]))
 	var mesh: Dictionary = Mesher.build(snapshot["blocks"], snapshot["light"], sky, world.palette, world.air_id, world.fixture_ids, world.emissive_ids, [])
@@ -142,28 +139,15 @@ func _check_jungle() -> void:
 			break
 	_check(canopy_encoded, "Jungle geometry gets zero sky fill and dim sun")
 
-	var open_x := 64
-	var open_z := 64
-	var open_ground: int = world.get_surface_height(open_x, open_z)
-	var open_chunk: int = world._chunk_index(Vector3i(open_x / 16, open_ground / 16, open_z / 16))
-	var open_snapshot: Dictionary = world._make_mesh_snapshot(open_chunk)
-	var open_sky: PackedByteArray = open_snapshot["sky"]
-	var open_local := Vector3i(open_x % 16, open_ground % 16, open_z % 16)
-	var open_index := (open_local.x + 1) + (open_local.y + 1) * 18 + (open_local.z + 1) * 18 * 18
-	_check(int(open_sky[open_index]) == 1, "open ground keeps normal sky exposure (value=%d)" % int(open_sky[open_index]))
-
 
 func _pick_lane() -> Dictionary:
 	for z in range(58, 71):
 		for x in range(58, 66):
-			var ground: int = world.heights[x + z * world.WORLD_X]
+			var ground: int = world.get_surface_height(x, z)
 			var clear := true
 			for offset in range(10):
 				var cell_x := x + offset
-				if cell_x >= world.WORLD_X - 1:
-					clear = false
-					break
-				if world.heights[cell_x + z * world.WORLD_X] != ground:
+				if world.get_surface_height(cell_x, z) != ground:
 					clear = false
 					break
 				for level in range(1, 4):

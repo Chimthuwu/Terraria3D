@@ -21,6 +21,10 @@ func _check(condition: bool, label: String, detail := "") -> void:
 func _initialize() -> void:
 	main = load("res://scenes/world/main.tscn").instantiate()
 	root.add_child(main)
+	var keep_running := func():
+		if is_instance_valid(main) and main.pause_due_to_focus and paused:
+			paused = false
+	process_frame.connect(keep_running)
 	_run.call_deferred()
 
 
@@ -36,6 +40,17 @@ func _block_name(world: VoxelWorld, cell: Vector3i) -> StringName:
 	return StringName(world.block_defs[id].block_id)
 
 
+func _press(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	Input.parse_input_event(event)
+	await _wait_frames(2)
+	event.pressed = false
+	Input.parse_input_event(event)
+	await _wait_frames(2)
+
+
 func _click() -> InputEventMouseButton:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_LEFT
@@ -45,10 +60,10 @@ func _click() -> InputEventMouseButton:
 
 func _run() -> void:
 	var frames := 0
-	while not main.world.is_generated and frames < 1800:
+	while (not main.world.is_generated or not main.player.spawned) and frames < 1800:
 		await process_frame
 		frames += 1
-	_check(main.world.is_generated, "world generated", "frames=%d" % frames)
+	_check(main.world.is_generated and main.player.spawned, "world generated", "frames=%d" % frames)
 
 	var world: VoxelWorld = main.world
 	var player: VoxelPlayer = main.player
@@ -92,6 +107,13 @@ func _run() -> void:
 	var restored := ContainerStore.new()
 	_check(restored.deserialize(saved), "containers deserialize")
 	_check(restored.total(cell) == store.total(cell), "container contents survive a save round trip")
+
+	var full := InventoryModel.new()
+	full.add_item(&"copper_helmet", 1)
+	_check(full.equip("head", "hotbar", 0), "equip before filling bag")
+	full.add_item(&"stone", full.stack_limit(&"stone") * (InventoryModel.MAIN_SIZE + InventoryModel.HOTBAR_SIZE))
+	var before := full.serialize()
+	_check(full.unequip("head").is_empty() and full.serialize() == before, "full bag keeps equipped armor")
 
 	# --- 3. Build a sealed test room --------------------------------------------
 	var feet := Vector3i(floori(player.global_position.x), 0, floori(player.global_position.z))
@@ -224,13 +246,24 @@ func _run() -> void:
 	await _wait_frames(2)
 	var target := hud._chest_under_crosshair()
 	_check(target == chest_cell, "crosshair finds the chest", str(target))
-	hud.open_chest(target)
+	# The prompt refreshes on the throttled HUD tick, so wait for it.
+	var prompt_deadline := Time.get_ticks_msec() + 800
+	while Time.get_ticks_msec() < prompt_deadline and not hud.interaction_label.text.contains("open chest"):
+		if main.pause_due_to_focus and paused:
+			paused = false
+		await process_frame
+	_check(hud.interaction_label.text.contains("open chest"), "storage prompt wins near resident")
+	await _press(KEY_E)
+	_check(hud.chest_slots[0].panel.has_focus() and not hud.interaction_label.visible, "first chest slot focused")
+	await _press(KEY_RIGHT)
+	_check(hud.chest_slots[1].panel.has_focus(), "arrow selects next chest slot")
+	await _press(KEY_LEFT)
 	_check(hud.chest_visible, "chest panel opens")
 	_check(hud.chest_panel.visible, "chest panel is visible")
 	_check(hud.chest_slots.size() == ContainerStore.SLOTS, "panel shows 20 chest slots")
 	_check(hud.chest_inv_slots.size() == InventoryModel.MAIN_SIZE + InventoryModel.HOTBAR_SIZE, "panel shows the player inventory")
 
-	inv.add_item(&"stone", 25)
+	inv.add_item(&"stone", 25, {"source": "quarry"})
 	var stone_area := "main"
 	var stone_slot := -1
 	for i in range(InventoryModel.MAIN_SIZE):
@@ -249,10 +282,14 @@ func _run() -> void:
 	_check(int(inv.get_slot(stone_area, stone_slot).get("amount", 0)) == 0, "the deposited bag slot is empty")
 	hud._refresh_chest_panel()
 	_check(hud.chest_slots[0]["count"].text == "25", "panel shows the chest count")
-	hud._on_chest_slot_input(0, _click())
-	_check(player.containers.total(chest_cell) == 0, "clicking a chest stack withdraws it")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		_check(root.get_texture().get_image().save_png("user://chest_%d.png" % root.size.x) == OK, "chest screenshot")
+	await _press(KEY_ENTER)
+	_check(inv.get_slot(stone_area, stone_slot).metadata.get("source") == "quarry", "withdraw preserves metadata")
+	_check(player.containers.total(chest_cell) == 0, "Enter withdraws a focused stack")
 	_check(inv.count(&"stone") >= 25, "the stones are back in the bag")
-	hud.close_chest()
+	await _press(KEY_ESCAPE)
 	_check(not hud.chest_visible and not hud.chest_panel.visible, "chest panel closes")
 
 	# --- 7. Breaking a chest spills its contents --------------------------------
@@ -298,6 +335,8 @@ func _run() -> void:
 	player.deserialize_gameplay_state(payload)
 	_check(player.containers.total(chest_two) == 3, "chest contents restore from the save payload")
 
+	main.queue_free()
+	await create_timer(0.2).timeout
 	if failures > 0:
 		quit(1)
 		return

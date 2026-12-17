@@ -29,10 +29,10 @@ func _run() -> void:
 	var director: EnemyDirector = main.get_node("EnemyDirector") as EnemyDirector
 	var seed := int(world.world_seed)
 	var frames := 0
-	while not world.is_generated and frames < 6000:
+	while (not world.is_generated or not player.spawned) and frames < 6000:
 		await process_frame
 		frames += 1
-	_check(world.is_generated, "world ready", "frames=%d" % frames)
+	_check(world.is_generated and player.spawned, "world and player ready", "frames=%d" % frames)
 	await process_frame
 
 	# --- reward mapping ---------------------------------------------------------
@@ -116,6 +116,8 @@ func _run() -> void:
 	player.progression.unlock_hallow()
 	_check(player.progression.is_hallow_unlocked(), "Underworld event flag unlocks Hallow")
 
+	main.queue_free()
+	await create_timer(0.2).timeout
 	if failures > 0:
 		print("DISCOVERY RESULT: %d/%d failed" % [failures, checks])
 		quit(1)

@@ -23,13 +23,16 @@ func _wait_frames(count: int) -> void:
 
 func _wait_world() -> void:
 	var frames := 0
-	while not main.world.is_generated and frames < 1800:
+	while (not main.world.is_generated or not main.player.spawned) and frames < 1800:
 		await process_frame
 		frames += 1
-	_check(main.world.is_generated, "world generated", "frames=%d" % frames)
+	_check(main.world.is_generated and main.player.spawned, "world generated", "frames=%d" % frames)
 
 func _run() -> void:
 	await _wait_world()
+	if failures:
+		quit(1)
+		return
 	var hud: GameHUD = main.get_node("HUD")
 	var player: VoxelPlayer = main.player
 	var npc := NpcBase.new()
@@ -40,6 +43,7 @@ func _run() -> void:
 	await _wait_frames(2)
 	_check(npc.is_in_group("npcs"), "npc registered in npcs group")
 	_check(npc.is_player_near(player.global_position), "npc proximity detects player")
+	_check(not npc.is_player_near(npc.global_position + Vector3.UP * 3.0), "vertical distance outside radius")
 	hud.open_dialogue(npc)
 	await _wait_frames(2)
 	_check(hud.dialogue_open, "dialogue opens")

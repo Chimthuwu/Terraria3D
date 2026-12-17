@@ -3,7 +3,7 @@ REM Terraria 3D - Git repository preflight.
 REM Confirms this folder is the canonical Terraria 3D repository before any
 REM staging, commit or push. Exits 1 on the first mismatch.
 setlocal
-set "EXPECTED_REMOTE=https://github.com/Chimthuwu/000.git"
+set "EXPECTED_REMOTE=https://github.com/Chimthuwu/Terraria3D.git"
 set "EXPECTED_BRANCH=main"
 
 cd /d "%~dp0"

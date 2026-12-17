@@ -99,6 +99,17 @@ static func build(snapshot: PackedByteArray, light_snapshot: PackedByteArray, sk
 	var colors := PackedColorArray()
 	var uv2 := PackedVector2Array()
 	var uvs := PackedVector2Array()
+	if light_sources.size() > 512:
+		light_sources = _group_tint_sources(light_sources)
+	# A single hue normalizes to exactly that hue, irrespective of how
+	# many lava cells overlap. Stop at the first contributing source.
+	var one_hue := true
+	if light_sources.size() > 1:
+		var cool := bool(light_sources[0].get("cool", false))
+		for source in light_sources:
+			if bool(source.get("cool", false)) != cool:
+				one_hue = false
+				break
 	for z in range(CHUNK_SIZE):
 		for y in range(CHUNK_SIZE):
 			for x in range(CHUNK_SIZE):
@@ -155,6 +166,7 @@ static func build(snapshot: PackedByteArray, light_snapshot: PackedByteArray, sk
 					continue
 				var face_ao := PackedFloat32Array()
 				face_ao.resize(4)
+				var cell_tint := Color.TRANSPARENT
 				for face in range(6):
 					var direction: Vector3i = FACE_DIRECTIONS[face]
 					var neighbor_index := cell_index + direction.x + direction.y * PADDED_SIZE + direction.z * PADDED_SIZE * PADDED_SIZE
@@ -166,7 +178,9 @@ static func build(snapshot: PackedByteArray, light_snapshot: PackedByteArray, sk
 					var face_light := maxi(int(light_snapshot[cell_index]), int(light_snapshot[neighbor_index]))
 					var shade: float = FACE_SHADE[face] * variation
 					var light_alpha := float(face_light) / 15.0
-					var tint := _light_tint(light_sources, Vector3(cell) + Vector3(0.5, 0.5, 0.5), light_alpha)
+					if cell_tint.a == 0.0 and light_alpha > 0.02:
+						cell_tint = _cell_tint(light_sources, Vector3(cell) + Vector3(0.5, 0.5, 0.5), one_hue)
+					var tint := Color.WHITE.lerp(cell_tint, light_alpha * 0.9) if light_alpha > 0.02 else Color.WHITE
 					_calculate_corner_ao(snapshot, cell_index, face, air_id, face_ao)
 					var tile := block_tile.y
 					if face == 2:
@@ -207,8 +221,33 @@ static func _calculate_corner_ao(snapshot: PackedByteArray, cell_index: int, fac
 # Nearest-source colour blend for cells reached by static light. Intensity still
 # comes from the baked light buffer; this only shifts the hue toward the light
 # that actually reaches the cell, so torches read warm and crystals cool.
+# Dense lava volumes can contribute tens of thousands of samples per face.
+# Approximate only the colour mixture with weighted 4m cell centroids.
+# Group each hue separately. Voxel brightness still uses every emitter.
+static func _group_tint_sources(sources: Array) -> Array:
+	var groups := {}
+	for source in sources:
+		var pos: Vector3 = source.position
+		var key := Vector4i(floori(pos.x / 4.0), floori(pos.y / 4.0), floori(pos.z / 4.0), int(source.cool))
+		if not groups.has(key):
+			groups[key] = {"position": Vector3.ZERO, "cool": source.cool, "count": 0}
+		var group: Dictionary = groups[key]
+		group.position += pos
+		group.count += 1
+	var result := groups.values()
+	for group in result:
+		group.position /= float(group.count)
+	return result
+
+
 static func _light_tint(sources: Array, center: Vector3, strength: float) -> Color:
-	if sources.is_empty() or strength <= 0.02:
+	if strength <= 0.02:
+		return Color.WHITE
+	return Color.WHITE.lerp(_cell_tint(sources, center, false), clampf(strength * 0.9, 0.0, 0.9))
+
+
+static func _cell_tint(sources: Array, center: Vector3, one_hue: bool) -> Color:
+	if sources.is_empty():
 		return Color.WHITE
 	var warm := 0.0
 	var cool := 0.0
@@ -217,8 +256,10 @@ static func _light_tint(sources: Array, center: Vector3, strength: float) -> Col
 		var distance := center.distance_to(position)
 		if distance >= LIGHT_TINT_RADIUS:
 			continue
+		if one_hue:
+			return COOL_LIGHT_TINT if bool(source.get("cool", false)) else WARM_LIGHT_TINT
 		var falloff := 1.0 - distance / LIGHT_TINT_RADIUS
-		falloff *= falloff
+		falloff *= falloff * float(source.get("count", 1))
 		if bool(source.get("cool", false)):
 			cool += falloff
 		else:
@@ -226,8 +267,7 @@ static func _light_tint(sources: Array, center: Vector3, strength: float) -> Col
 	var total := warm + cool
 	if total <= 0.0:
 		return Color.WHITE
-	var tint := COOL_LIGHT_TINT.lerp(WARM_LIGHT_TINT, warm / total)
-	return Color.WHITE.lerp(tint, clampf(strength * 0.9, 0.0, 0.9))
+	return COOL_LIGHT_TINT.lerp(WARM_LIGHT_TINT, warm / total)
 
 
 # Torches and flora are drawn as small fixtures instead of full 1 m cubes.

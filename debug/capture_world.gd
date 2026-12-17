@@ -17,6 +17,8 @@ func _initialize() -> void:
 	var frames := 0
 	var deadline := Time.get_ticks_msec() + 60000
 	while (world == null or player == null or not bool(world.is_generated) or not bool(player.spawned)) and Time.get_ticks_msec() < deadline:
+		if scene.pause_due_to_focus:
+			paused = false
 		await process_frame
 		frames += 1
 	# Wait in wall-clock time: an uncapped window can burn hundreds of frames
@@ -35,4 +37,4 @@ func _initialize() -> void:
 		str(false if world == null else world.is_generated),
 		str(false if player == null else player.spawned),
 		chunks, frames, ProjectSettings.globalize_path(path), error])
-	quit(0 if error == OK else 1)
+	quit(0 if error == OK and world != null and player != null and world.is_generated and player.spawned else 1)

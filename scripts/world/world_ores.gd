@@ -105,6 +105,8 @@ static var _seed := -1
 
 
 static func configure(world_seed: int) -> void:
+	if _seed == world_seed:
+		return
 	_seed = world_seed
 	WorldCaves.configure(world_seed)
 

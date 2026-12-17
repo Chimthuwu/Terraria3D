@@ -46,7 +46,7 @@ default; Hallow is progression-gated.
 ## Git repository safety
 
 This directory is its own Git repository (remote
-`https://github.com/Chimthuwu/000.git`). The sibling folder
+`https://github.com/Chimthuwu/Terraria3D.git`). The sibling folder
 `Z:\GITHUB\_GAMES\Terraria3D` is a *different* project with a *different* remote
 (`Chimthuwu/Lumen`) and a long history of its own. Before touching Git:
 
@@ -54,7 +54,7 @@ This directory is its own Git repository (remote
 - Run `git rev-parse --show-toplevel` and confirm it prints exactly
   `Z:/GITHUB/_GAMES/Terraria3D-Game`.
 - Run `git remote get-url origin` and confirm it prints exactly
-  `https://github.com/Chimthuwu/000.git`.
+  `https://github.com/Chimthuwu/Terraria3D.git`.
 - Never stage from an ancestor or sibling directory, and never run `git add -A`
   from `Z:\GITHUB\_GAMES`, `Z:\GITHUB` or any other parent folder.
 - Never assume a folder name proves repository identity; check the root and the

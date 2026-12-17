@@ -40,10 +40,10 @@ func _run() -> void:
 	# --- Biome spawn tables (pure config) ---
 	var config: EnemyConfig = preload("res://data/world/enemy_config.tres")
 	var allowed := [
-		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_LAMP_EATER],
-		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_HOLLOW],
-		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_FROST_STALKER],
-		[EnemyConfig.KIND_LAMP_EATER, EnemyConfig.KIND_BOG_CRAWLER],
+		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_LAMP_EATER, EnemyConfig.KIND_SLIME, EnemyConfig.KIND_ZOMBIE],
+		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_HOLLOW, EnemyConfig.KIND_SLIME, EnemyConfig.KIND_ZOMBIE],
+		[EnemyConfig.KIND_NIGHTLING, EnemyConfig.KIND_FROST_STALKER, EnemyConfig.KIND_SLIME, EnemyConfig.KIND_ZOMBIE],
+		[EnemyConfig.KIND_LAMP_EATER, EnemyConfig.KIND_BOG_CRAWLER, EnemyConfig.KIND_SLIME, EnemyConfig.KIND_ZOMBIE],
 	]
 	for biome in range(4):
 		var rolled := {}
@@ -123,7 +123,8 @@ func _run() -> void:
 	legacy.store_string(JSON.stringify({"save_version": 1, "seed": 991}))
 	legacy.close()
 	_check(WorldSave.load_world(991, world).is_empty(), "v1 saves are rejected outright")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_dir))
+	main.queue_free()
+	await create_timer(0.2).timeout
 
 	if failures > 0:
 		quit(1)

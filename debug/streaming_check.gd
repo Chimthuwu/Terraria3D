@@ -20,7 +20,7 @@ func _initialize() -> void:
 
 func _wait_for_spawn(world: VoxelWorld, limit: int) -> int:
 	var frames := 0
-	while not world.is_generated and frames < limit:
+	while (not world.is_generated or not main.player.spawned) and frames < limit:
 		await process_frame
 		frames += 1
 	return frames
@@ -29,8 +29,8 @@ func _wait_for_spawn(world: VoxelWorld, limit: int) -> int:
 func _run() -> void:
 	var world: VoxelWorld = main.world
 	var frames := await _wait_for_spawn(world, 1800)
-	_check(world.is_generated, "spawn area streams in", "frames=%d loaded=%d" % [frames, world.chunk_records.size()])
-	if not world.is_generated:
+	_check(world.is_generated and main.player.spawned, "spawn area streams in", "frames=%d loaded=%d" % [frames, world.chunk_records.size()])
+	if not world.is_generated or not main.player.spawned:
 		quit(1)
 		return
 
@@ -86,10 +86,10 @@ func _run() -> void:
 		return_frames += 1
 		reloaded = world.chunk_records.get(spawn_coords, {})
 		var edit_back: Dictionary = world.chunk_records.get(edit_coords, {})
-		if not reloaded.is_empty() and bool(reloaded["light_ready"]) \
-				and not edit_back.is_empty() and bool(edit_back["light_ready"]):
+		if world.is_chunk_ready(spawn_coords) and bool(reloaded.get("light_ready", false)) \
+				and world.is_chunk_ready(edit_coords) and bool(edit_back.get("light_ready", false)):
 			break
-	_check(not reloaded.is_empty(), "unloaded chunk regenerates on return", "frames=%d" % return_frames)
+	_check(world.is_chunk_ready(spawn_coords) and world.is_chunk_ready(edit_coords), "unloaded chunk regenerates on return", "frames=%d" % return_frames)
 	if not reloaded.is_empty():
 		_check(reloaded["blocks"] == original_blocks, "regenerated terrain is byte-identical")
 	var edit_record: Dictionary = world.chunk_records.get(edit_coords, {})
@@ -116,9 +116,8 @@ func _run() -> void:
 		var dense_chunk: PackedByteArray = loaded_edits.get(edit_coords, PackedByteArray())
 		_check(dense_chunk.size() == 4096 and int(dense_chunk[world._local_index(edit_cell, edit_coords)]) == int(world.block_ids[&"lumen_crystal"]), "expanded override chunk carries the edit")
 		_check((loaded_save["edited_cells"] as Dictionary).get(edit_cell, -1) == int(world.block_ids[&"lumen_crystal"]), "sparse cell map re-seeds the journal")
-	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(save_path)):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path.path_join("edits.bin")))
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path.path_join("metadata.json")))
+	main.queue_free()
+	await create_timer(0.15).timeout
 
 	if failures > 0:
 		quit(1)

@@ -61,6 +61,7 @@ var status_message := ""
 var status_time := 0.0
 var mining_target := Vector3i(-1, -1, -1)
 var mining_progress := 0.0
+@onready var mining_cracks := preload("res://scripts/player/mining_cracks.gd").new()
 ## Which quarter of a tree chop was last shown, so chips fly once per stage.
 var tree_damage_stage := 0
 ## Elapsed time on the current mining target, so a tap sound plays on a
@@ -94,6 +95,8 @@ func _ready() -> void:
 	look_sensitivity_scale = float(SettingsStore.get_value("input", "mouse_sensitivity", 1.0))
 	add_to_group("player")
 	gateway = WorldGateway.new(world)
+	add_child(mining_cracks)
+	mining_progress_changed.connect(mining_cracks.update_progress)
 	inventory = InventoryModel.new()
 	progression = ProgressionSystem.new()
 	discovery_rewards = DiscoveryRewards.new()
@@ -136,6 +139,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not world.is_generated:
+		return
 	damage_cooldown = maxf(0.0, damage_cooldown - delta)
 	_interact_cooldown = maxf(0.0, _interact_cooldown - delta)
 	statuses.tick(delta)
@@ -166,12 +171,20 @@ func _process(delta: float) -> void:
 		status_time -= delta
 		if status_time <= 0.0:
 			status_message = ""
-	if dead or driving or not spawned or get_parent().get("console_open"):
+	if dead or driving or not spawned or not world.is_generated or get_parent().get("console_open"):
 		return
 	_update_camera(delta)
-	_update_item_use(delta)
+	var can_use := true
+	var parent := get_parent()
+	var hud: Node = parent.get("hud") if parent != null else null
+	if hud != null and hud.has_method("is_pointer_overlay_open"):
+		can_use = not bool(hud.is_pointer_overlay_open())
+	if can_use:
+		_update_item_use(delta)
+	else:
+		_reset_mining()
 	if viewmodel != null:
-		viewmodel.tick(delta, Input.is_action_pressed("break_block"))
+		viewmodel.tick(delta, can_use and Input.is_action_pressed("break_block"))
 	_drain_collected_blocks()
 	_discovery_check_time -= delta
 	if _discovery_check_time <= 0.0:
@@ -552,6 +565,7 @@ func _reset_mining() -> void:
 ## Target readout + progress. All rules come from Agent 1's MiningSystem.
 func _update_mining(delta: float, def: ItemDef) -> void:
 	if not gateway.ready():
+		_reset_mining()
 		return
 	# Trees are meshes, not voxels, so they need their own hit test; otherwise
 	# the ray goes straight through the trunk and hits whatever is behind it.
@@ -723,7 +737,7 @@ func _complete_mining(cell: Vector3i) -> void:
 	var was_chest := gateway.get_block_name(cell) == &"chest"
 	var result := MiningSystem.break_block(world, cell, mining_tier)
 	if not bool(result.get("mined", false)):
-		mining_progress = 0.0
+		_reset_mining()
 		if bool(result.get("blocked", false)):
 			set_status("TIER TOO LOW")
 		return
